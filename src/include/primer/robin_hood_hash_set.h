@@ -17,6 +17,9 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>  // NOLINT
+#include <memory>
+#include <optional>
+#include <vector>
 #include <string>
 #include <utility>
 
@@ -86,8 +89,21 @@ class RobinHoodHashSet {
   auto MaxProbeDistance() const -> size_t;
 
  private:
-  // TODO(student): Define the bucket representation, synchronization
-  // primitives, and metadata needed by your implementation.
+  struct Bucket {
+    mutable std::mutex latch;
+    std::optional<KeyType> key;
+    bool used{false};
+    size_t distance{0};
+  };
+  // Hold the entire probe chain through the first virgin bucket. Circular
+  // acquisitions use try_lock and retry, so wrapped chains cannot deadlock.
+  auto LockChain(size_t home) const -> std::vector<std::unique_lock<std::mutex>>;
+  auto FindLocked(const KeyType &key, size_t home, size_t length) const -> size_t;
+  std::unique_ptr<Bucket[]> buckets_;
+  size_t capacity_{0};
+  std::atomic<size_t> size_{0};
+  Hash hasher_;
+  KeyEqual key_equal_;
 };
 
 }  // namespace bustub
