@@ -383,9 +383,8 @@ auto BufferPoolManager::FlushPageUnsafe(page_id_t page_id) -> bool {
     return false;
   }
   auto frame = frames_[it->second];
-  if (frame->is_dirty_) {
+  if (frame->is_dirty_.exchange(false)) {
     RunDiskRequest(disk_scheduler_, true, page_id, frame->GetDataMut());
-    frame->is_dirty_ = false;
   }
   return true;
 }
@@ -409,17 +408,21 @@ auto BufferPoolManager::FlushPageUnsafe(page_id_t page_id) -> bool {
  * @return `false` if the page could not be found in the page table; otherwise, `true`.
  */
 auto BufferPoolManager::FlushPage(page_id_t page_id) -> bool {
-  std::scoped_lock lock(*bpm_latch_);
-  auto it = page_table_.find(page_id);
-  if (it == page_table_.end()) {
-    return false;
+  std::shared_ptr<FrameHeader> frame;
+  {
+    std::scoped_lock lock(*bpm_latch_);
+    auto it = page_table_.find(page_id);
+    if (it == page_table_.end()) {
+      return false;
+    }
+    frame = frames_[it->second];
+    frame->pin_count_.fetch_add(1);
+    replacer_->SetEvictable(frame->frame_id_, false);
   }
-  auto frame = frames_[it->second];
-  std::shared_lock frame_latch(frame->rwlatch_);
-  if (frame->is_dirty_) {
-    RunDiskRequest(disk_scheduler_, true, page_id, frame->GetDataMut());
-    frame->is_dirty_ = false;
-  }
+  // Pin before releasing the pool latch; wait for the page latch only after
+  // releasing it, since a current guard may need the pool latch to flush/drop.
+  ReadPageGuard guard(page_id, frame, replacer_, bpm_latch_, disk_scheduler_);
+  guard.Flush();
   return true;
 }
 
