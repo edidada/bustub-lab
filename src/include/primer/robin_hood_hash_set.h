@@ -13,18 +13,18 @@
 #pragma once
 
 #include <algorithm>
-#include <stdexcept>
-#include <thread>  // NOLINT
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <mutex>  // NOLINT
 #include <memory>
+#include <mutex>  // NOLINT
 #include <optional>
-#include <vector>
+#include <stdexcept>
 #include <string>
+#include <thread>  // NOLINT
 #include <utility>
+#include <vector>
 
 #include "common/util/hash_util.h"
 
@@ -109,8 +109,6 @@ class RobinHoodHashSet {
   KeyEqual key_equal_;
 };
 
-
-
 template <typename K, typename H, typename E>
 RobinHoodHashSet<K, H, E>::RobinHoodHashSet(size_t capacity, H hasher, E key_equal)
     : capacity_(capacity), hasher_(std::move(hasher)), key_equal_(std::move(key_equal)) {
@@ -122,8 +120,11 @@ RobinHoodHashSet<K, H, E>::RobinHoodHashSet(size_t capacity, H hasher, E key_equ
 
 template <typename K, typename H, typename E>
 RobinHoodHashSet<K, H, E>::RobinHoodHashSet(RobinHoodHashSet &&other) noexcept
-    : buckets_(std::move(other.buckets_)), capacity_(std::exchange(other.capacity_, 0)),
-      size_(other.size_.exchange(0)), hasher_(std::move(other.hasher_)), key_equal_(std::move(other.key_equal_)) {}
+    : buckets_(std::move(other.buckets_)),
+      capacity_(std::exchange(other.capacity_, 0)),
+      size_(other.size_.exchange(0)),
+      hasher_(std::move(other.hasher_)),
+      key_equal_(std::move(other.key_equal_)) {}
 
 template <typename K, typename H, typename E>
 auto RobinHoodHashSet<K, H, E>::operator=(RobinHoodHashSet &&other) noexcept -> RobinHoodHashSet & {
@@ -245,7 +246,9 @@ void RobinHoodHashSet<K, H, E>::Clear() {
 }
 
 template <typename K, typename H, typename E>
-auto RobinHoodHashSet<K, H, E>::Contains(const K &key) const -> bool { return GetBucket(key) != capacity_; }
+auto RobinHoodHashSet<K, H, E>::Contains(const K &key) const -> bool {
+  return GetBucket(key) != capacity_;
+}
 
 template <typename K, typename H, typename E>
 auto RobinHoodHashSet<K, H, E>::GetBucket(const K &key) const -> size_t {
@@ -258,10 +261,14 @@ auto RobinHoodHashSet<K, H, E>::GetBucket(const K &key) const -> size_t {
 }
 
 template <typename K, typename H, typename E>
-auto RobinHoodHashSet<K, H, E>::Size() const -> size_t { return size_.load(std::memory_order_relaxed); }
+auto RobinHoodHashSet<K, H, E>::Size() const -> size_t {
+  return size_.load(std::memory_order_relaxed);
+}
 
 template <typename K, typename H, typename E>
-auto RobinHoodHashSet<K, H, E>::Capacity() const -> size_t { return capacity_; }
+auto RobinHoodHashSet<K, H, E>::Capacity() const -> size_t {
+  return capacity_;
+}
 
 template <typename K, typename H, typename E>
 auto RobinHoodHashSet<K, H, E>::LoadFactor() const -> double {
@@ -282,6 +289,5 @@ auto RobinHoodHashSet<K, H, E>::MaxProbeDistance() const -> size_t {
   }
   return maximum;
 }
-
 
 }  // namespace bustub
