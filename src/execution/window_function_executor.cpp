@@ -152,7 +152,7 @@ void WindowFunctionExecutor::Init() {
         const auto row = ordered[pos];
 
         if (function.type_ == WindowFunctionType::Rank) {
-          int32_t rank = static_cast<int32_t>(pos) + 1;
+          int32_t rank = 1;
           if (has_order_by) {
             // Peers share the smallest rank of the group.
             size_t first_peer = pos;
@@ -164,8 +164,6 @@ void WindowFunctionExecutor::Init() {
               first_peer--;
             }
             rank = static_cast<int32_t>(first_peer) + 1;
-          } else {
-            rank = 1;
           }
           computed[row][column_idx] = ValueFactory::GetIntegerValue(rank);
           continue;
