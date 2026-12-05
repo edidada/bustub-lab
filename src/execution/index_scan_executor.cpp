@@ -13,6 +13,7 @@
 #include "execution/executors/index_scan_executor.h"
 
 #include <memory>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -24,21 +25,50 @@ namespace bustub {
 
 namespace {
 
-/** B+Tree index over a single integer / two integer / generic fixed-size key column(s). */
-using IntegerKeyType4 = GenericKey<4>;
-using BPlusTreeIndexForOneIntegerColumn = BPlusTreeIndex<IntegerKeyType4, RID, GenericComparator<4>>;
+/** Dispatch ordered and prefix scans to the physical key width selected by the catalog. */
+template <size_t Size>
+void CollectRange(Index *index, const std::vector<Value> &prefix, std::vector<RID> *rids) {
+  using TreeIndex = BPlusTreeIndex<GenericKey<Size>, RID, GenericComparator<Size>>;
+  auto *tree = dynamic_cast<TreeIndex *>(index);
+  if (tree == nullptr) {
+    throw ExecutionException("index key width does not match catalog");
+  }
+  Schema schema = *index->GetKeySchema();
+  auto values = prefix;
+  for (size_t i = prefix.size(); i < schema.GetColumnCount(); i++) {
+    values.push_back(Type::GetMinValue(schema.GetColumn(i).GetType()));
+  }
+  GenericKey<Size> lower;
+  lower.SetFromKey(Tuple(values, &schema));
+  auto iter = prefix.empty() ? tree->GetBeginIterator() : tree->GetBeginIterator(lower);
+  for (; !iter.IsEnd(); ++iter) {
+    for (uint32_t i = 0; i < prefix.size(); i++) {
+      if ((*iter).first.ToValue(&schema, i).CompareEquals(prefix[i]) != CmpBool::CmpTrue) {
+        return;
+      }
+    }
+    rids->push_back((*iter).second);
+  }
+}
 
-/** Walk the whole B+Tree and collect all RIDs in key order. */
-template <typename BTreeIndexType>
-auto CollectAllRids(Index *index, std::vector<RID> *rids) -> bool {
-  auto *btree_index = dynamic_cast<BTreeIndexType *>(index);
-  if (btree_index == nullptr) {
-    return false;
+void DispatchRange(Index *index, const std::vector<Value> &prefix, std::vector<RID> *rids) {
+  uint32_t width = 0;
+  for (const auto &column : index->GetKeySchema()->GetColumns()) {
+    width += column.GetStorageSize();
   }
-  for (auto iter = btree_index->GetBeginIterator(); !iter.IsEnd(); ++iter) {
-    rids->emplace_back((*iter).second);
+  if (width <= 4) {
+    CollectRange<4>(index, prefix, rids);
+  } else if (width <= 8) {
+    CollectRange<8>(index, prefix, rids);
+  } else if (width <= 16) {
+    CollectRange<16>(index, prefix, rids);
+  } else if (width <= 32) {
+    CollectRange<32>(index, prefix, rids);
+  } else if (width <= 64) {
+    CollectRange<64>(index, prefix, rids);
+  } else {
+    throw ExecutionException("unsupported index key width");
   }
-  return true;
 }
 
 }  // namespace
@@ -63,28 +93,38 @@ void IndexScanExecutor::Init() {
   auto *index = index_info->index_.get();
   auto *txn = exec_ctx_->GetTransaction();
 
-  if (!plan_->pred_keys_.empty()) {
-    // Point lookup by the given key values.
-    auto key_schema = index->GetKeySchema();
-    std::vector<Value> key_values;
-    key_values.reserve(plan_->pred_keys_.size());
+  if (!plan_->lookup_prefixes_.empty()) {
+    std::unordered_set<RID> seen;
     Tuple dummy;
-    for (const auto &expr : plan_->pred_keys_) {
-      key_values.emplace_back(expr->Evaluate(&dummy, *key_schema));
+    for (const auto &expressions : plan_->lookup_prefixes_) {
+      std::vector<Value> values;
+      for (const auto &expression : expressions) {
+        values.push_back(expression->Evaluate(&dummy, *index->GetKeySchema()));
+      }
+      std::vector<RID> found;
+      if (values.size() == index->GetKeySchema()->GetColumnCount()) {
+        index->ScanKey(Tuple(values, index->GetKeySchema()), &found, txn);
+      } else {
+        DispatchRange(index, values, &found);
+      }
+      for (auto rid : found) {
+        if (seen.insert(rid).second) {
+          rids_.push_back(rid);
+        }
+      }
     }
-    Tuple key(std::move(key_values), key_schema);
-    index->ScanKey(key, &rids_, txn);
     return;
   }
-
-  // Full index scan: walk the whole B+Tree and collect all RIDs in key order.
-  if (CollectAllRids<BPlusTreeIndexForOneIntegerColumn>(index, &rids_) ||
-      CollectAllRids<BPlusTreeIndexForTwoIntegerColumn>(index, &rids_) ||
-      CollectAllRids<BPlusTreeIndex<GenericKey<16>, RID, GenericComparator<16>>>(index, &rids_) ||
-      CollectAllRids<BPlusTreeIndex<GenericKey<32>, RID, GenericComparator<32>>>(index, &rids_) ||
-      CollectAllRids<BPlusTreeIndex<GenericKey<64>, RID, GenericComparator<64>>>(index, &rids_)) {
+  if (!plan_->pred_keys_.empty()) {
+    Tuple dummy;
+    std::vector<Value> values;
+    for (const auto &expression : plan_->pred_keys_) {
+      values.push_back(expression->Evaluate(&dummy, *index->GetKeySchema()));
+    }
+    index->ScanKey(Tuple(values, index->GetKeySchema()), &rids_, txn);
     return;
   }
+  DispatchRange(index, {}, &rids_);
 }
 
 auto IndexScanExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<bustub::RID> *rid_batch,

@@ -67,6 +67,9 @@ class IndexScanPlanNode : public AbstractPlanNode {
    */
   std::vector<AbstractExpressionRef> pred_keys_;
 
+  /** Disjunctive constant prefixes; each inner vector follows index key column order. */
+  std::vector<std::vector<AbstractExpressionRef>> lookup_prefixes_;
+
   // Add anything you want here for index lookup
 
  protected:
