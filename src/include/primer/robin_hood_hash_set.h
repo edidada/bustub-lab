@@ -94,10 +94,10 @@ class RobinHoodHashSet {
 
  private:
   struct Bucket {
-    mutable std::mutex latch;
-    std::optional<KeyType> key;
-    bool used{false};
-    size_t distance{0};
+    mutable std::mutex latch_;
+    std::optional<KeyType> key_;
+    bool used_{false};
+    size_t distance_{0};
   };
   // Hold the entire probe chain through the first virgin bucket. Circular
   // acquisitions use try_lock and retry, so wrapped chains cannot deadlock.
@@ -106,7 +106,7 @@ class RobinHoodHashSet {
   std::unique_ptr<Bucket[]> buckets_;
   size_t capacity_{0};
   struct alignas(64) CountShard {
-    std::atomic<size_t> value{0};
+    std::atomic<size_t> value_{0};
   };
   std::array<CountShard, 64> counts_{};
   Hash hasher_;
@@ -129,7 +129,7 @@ RobinHoodHashSet<K, H, E>::RobinHoodHashSet(RobinHoodHashSet &&other) noexcept
       hasher_(std::move(other.hasher_)),
       key_equal_(std::move(other.key_equal_)) {
   for (size_t i = 0; i < counts_.size(); i++) {
-    counts_[i].value.store(other.counts_[i].value.exchange(0));
+    counts_[i].value_.store(other.counts_[i].value_.exchange(0));
   }
 }
 
@@ -139,7 +139,7 @@ auto RobinHoodHashSet<K, H, E>::operator=(RobinHoodHashSet &&other) noexcept -> 
     buckets_ = std::move(other.buckets_);
     capacity_ = std::exchange(other.capacity_, 0);
     for (size_t i = 0; i < counts_.size(); i++) {
-      counts_[i].value.store(other.counts_[i].value.exchange(0));
+      counts_[i].value_.store(other.counts_[i].value_.exchange(0));
     }
     hasher_ = std::move(other.hasher_);
     key_equal_ = std::move(other.key_equal_);
@@ -155,13 +155,13 @@ auto RobinHoodHashSet<K, H, E>::LockChain(size_t home) const -> std::vector<std:
     bool retry = false;
     for (size_t step = 0; step < capacity_; step++) {
       auto &bucket = buckets_[(home + step) % capacity_];
-      std::unique_lock lock(bucket.latch, std::try_to_lock);
+      std::unique_lock lock(bucket.latch_, std::try_to_lock);
       if (!lock.owns_lock()) {
         retry = true;
         break;
       }
       locks.push_back(std::move(lock));
-      if (!bucket.used) {
+      if (!bucket.used_) {
         break;
       }
     }
@@ -177,7 +177,7 @@ template <typename K, typename H, typename E>
 auto RobinHoodHashSet<K, H, E>::FindLocked(const K &key, size_t home, size_t length) const -> size_t {
   for (size_t step = 0; step < length; step++) {
     size_t index = (home + step) % capacity_;
-    if (buckets_[index].key && key_equal_(*buckets_[index].key, key)) {
+    if (buckets_[index].key_ && key_equal_(*buckets_[index].key_, key)) {
       return index;
     }
   }
@@ -191,33 +191,33 @@ auto RobinHoodHashSet<K, H, E>::Insert(const K &key) -> bool {
   }
   size_t home = hasher_(key) % capacity_;
   {
-    std::lock_guard lock(buckets_[home].latch);
+    std::lock_guard lock(buckets_[home].latch_);
     auto &bucket = buckets_[home];
     // A virgin home bucket cannot hide a duplicate farther down the chain.
     // This common case needs neither a probe-chain allocation nor extra latches.
-    if (!bucket.used) {
-      bucket.key = key;
-      bucket.used = true;
-      bucket.distance = 0;
-      counts_[home % counts_.size()].value.fetch_add(1, std::memory_order_relaxed);
+    if (!bucket.used_) {
+      bucket.key_ = key;
+      bucket.used_ = true;
+      bucket.distance_ = 0;
+      counts_[home % counts_.size()].value_.fetch_add(1, std::memory_order_relaxed);
       return true;
     }
-    if (bucket.key && key_equal_(*bucket.key, key)) {
-      bucket.key = key;
+    if (bucket.key_ && key_equal_(*bucket.key_, key)) {
+      bucket.key_ = key;
       return true;
     }
   }
   auto locks = LockChain(home);
   size_t existing = FindLocked(key, home, locks.size());
   if (existing != capacity_) {
-    buckets_[existing].key = key;
+    buckets_[existing].key_ = key;
     return true;
   }
   // A full chain can still contain tombstones. Check before displacing keys,
   // so failure never loses an existing entry.
   bool available = false;
   for (size_t step = 0; step < locks.size(); step++) {
-    available |= !buckets_[(home + step) % capacity_].key.has_value();
+    available |= !buckets_[(home + step) % capacity_].key_.has_value();
   }
   if (!available) {
     return false;
@@ -226,16 +226,16 @@ auto RobinHoodHashSet<K, H, E>::Insert(const K &key) -> bool {
   size_t distance = 0;
   for (size_t step = 0; step < locks.size(); step++, distance++) {
     auto &bucket = buckets_[(home + step) % capacity_];
-    if (!bucket.key) {
-      bucket.key = std::move(pending);
-      bucket.used = true;
-      bucket.distance = distance;
-      counts_[home % counts_.size()].value.fetch_add(1, std::memory_order_relaxed);
+    if (!bucket.key_) {
+      bucket.key_ = std::move(pending);
+      bucket.used_ = true;
+      bucket.distance_ = distance;
+      counts_[home % counts_.size()].value_.fetch_add(1, std::memory_order_relaxed);
       return true;
     }
-    if (distance > bucket.distance) {
-      std::swap(pending, *bucket.key);
-      std::swap(distance, bucket.distance);
+    if (distance > bucket.distance_) {
+      std::swap(pending, *bucket.key_);
+      std::swap(distance, bucket.distance_);
     }
   }
   return false;
@@ -252,8 +252,8 @@ auto RobinHoodHashSet<K, H, E>::Remove(const K &key) -> bool {
   if (index == capacity_) {
     return false;
   }
-  buckets_[index].key.reset();
-  counts_[home % counts_.size()].value.fetch_sub(1, std::memory_order_relaxed);
+  buckets_[index].key_.reset();
+  counts_[home % counts_.size()].value_.fetch_sub(1, std::memory_order_relaxed);
   return true;
 }
 
@@ -261,15 +261,15 @@ template <typename K, typename H, typename E>
 void RobinHoodHashSet<K, H, E>::Clear() {
   std::vector<std::unique_lock<std::mutex>> locks;
   for (size_t i = 0; i < capacity_; i++) {
-    locks.emplace_back(buckets_[i].latch);
+    locks.emplace_back(buckets_[i].latch_);
   }
   for (size_t i = 0; i < capacity_; i++) {
-    buckets_[i].key.reset();
-    buckets_[i].used = false;
-    buckets_[i].distance = 0;
+    buckets_[i].key_.reset();
+    buckets_[i].used_ = false;
+    buckets_[i].distance_ = 0;
   }
   for (auto &count : counts_) {
-    count.value.store(0);
+    count.value_.store(0);
   }
 }
 
@@ -293,11 +293,11 @@ auto RobinHoodHashSet<K, H, E>::Size() const -> size_t {
   // A snapshot across counters must not combine different membership states.
   std::vector<std::unique_lock<std::mutex>> locks;
   for (size_t i = 0; i < capacity_; i++) {
-    locks.emplace_back(buckets_[i].latch);
+    locks.emplace_back(buckets_[i].latch_);
   }
   size_t size = 0;
   for (const auto &count : counts_) {
-    size += count.value.load(std::memory_order_relaxed);
+    size += count.value_.load(std::memory_order_relaxed);
   }
   return size;
 }
@@ -316,12 +316,12 @@ template <typename K, typename H, typename E>
 auto RobinHoodHashSet<K, H, E>::MaxProbeDistance() const -> size_t {
   std::vector<std::unique_lock<std::mutex>> locks;
   for (size_t i = 0; i < capacity_; i++) {
-    locks.emplace_back(buckets_[i].latch);
+    locks.emplace_back(buckets_[i].latch_);
   }
   size_t maximum = 0;
   for (size_t i = 0; i < capacity_; i++) {
-    if (buckets_[i].key) {
-      maximum = std::max(maximum, buckets_[i].distance);
+    if (buckets_[i].key_) {
+      maximum = std::max(maximum, buckets_[i].distance_);
     }
   }
   return maximum;
