@@ -68,7 +68,8 @@ rows = [(i, "item" + str(i).zfill(4) + "x" * 280) for i in range(750)]
 rng.shuffle(rows)
 populate("oracle_sort", rows)
 query("SELECT id,payload FROM oracle_sort ORDER BY id DESC")
-query("SELECT id FROM oracle_sort ORDER BY payload DESC LIMIT 23")
+# The starter planner requires ORDER BY columns to remain in the projected schema.
+query("SELECT id,payload FROM oracle_sort ORDER BY payload DESC LIMIT 23")
 query("SELECT id,k,RANK() OVER (PARTITION BY g ORDER BY k NULLS LAST) FROM oracle_left")
 query("SELECT id,SUM(id) OVER (PARTITION BY g ORDER BY id) FROM oracle_left")
 statement("CREATE TABLE oracle_skew_left(id INT, k INT)")
