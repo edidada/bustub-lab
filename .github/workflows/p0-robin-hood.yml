@@ -18,12 +18,14 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ninja-build clang-18 clang-format-18
       - run: clang-format-18 --dry-run --Werror src/primer/robin_hood_hash_set.cpp src/include/primer/robin_hood_hash_set.h
       - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.mode }} -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
-      - run: cmake --build build -j2 --target robin_hood_hash_set_test
+      - run: cmake --build build -j2 --target robin_hood_hash_set_test robin_hood_independent_test
       - run: ./build/test/robin_hood_hash_set_test | tee p0-tests.log
+      - run: ./build/test/robin_hood_independent_test | tee independent-tests.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: p0-${{ matrix.mode }}
           path: |
             p0-tests.log
+            independent-tests.log
             build/test/*.xml
