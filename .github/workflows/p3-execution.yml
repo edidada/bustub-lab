@@ -28,6 +28,9 @@ jobs:
           for file in test/sql/p3.[0-9]*.slt; do
             timeout 300 ./build/bin/bustub-sqllogictest "$file" --in-memory -d | tee "results/$(basename "$file").log"
           done
+      - run: |
+          python3 scripts/generate_p3_independent.py
+          timeout 300 ./build/bin/bustub-sqllogictest test/sql/p3-independent.slt --in-memory --bpm-size 16 --check-min-disk-write 1 --check-min-disk-delete 1 -d | tee results/p3-independent.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -35,4 +38,6 @@ jobs:
           path: |
             results/
             *.log
+            oracle.json
+            test/sql/p3-independent.slt
             *.diff
