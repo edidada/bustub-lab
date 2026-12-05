@@ -1,12 +1,12 @@
-#include "buffer/buffer_pool_manager.h"
-
 #include <chrono>  // NOLINT
+#include <cstdio>
 #include <cstring>
 #include <future>  // NOLINT
 #include <random>
 #include <thread>  // NOLINT
 #include <vector>
 
+#include "buffer/buffer_pool_manager.h"
 #include "gtest/gtest.h"
 #include "storage/disk/disk_manager_memory.h"
 
@@ -50,7 +50,7 @@ TEST(BpmIndependent, FlushDoesNotHoldPoolWhileWaitingForWriter) {
   BufferPoolManager pool(2, &disk);
   auto page = pool.NewPage();
   auto writer = pool.WritePage(page);
-  std::strcpy(writer.GetDataMut(), "persistent");
+  std::snprintf(writer.GetDataMut(), BUSTUB_PAGE_SIZE, "%s", "persistent");
   std::promise<void> started;
   auto ready = started.get_future();
   auto flushing = std::async(std::launch::async, [&] {
