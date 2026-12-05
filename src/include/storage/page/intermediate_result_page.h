@@ -74,9 +74,10 @@ class IntermediateResultPage {
   auto GetTuple(uint32_t index) const -> Tuple {
     const uint32_t slot_pos = BUSTUB_PAGE_SIZE - static_cast<uint32_t>(sizeof(uint32_t)) * (index + 1);
     const uint32_t offset = *reinterpret_cast<const uint32_t *>(Data() + slot_pos);
-    Tuple tuple;
-    tuple.DeserializeFrom(Data() + offset);
-    return tuple;
+    // Payload lengths can make serialized tuple offsets unaligned.
+    uint32_t length;
+    std::memcpy(&length, Data() + offset, sizeof(length));
+    return Tuple(RID{}, Data() + offset + sizeof(length), length);
   }
 
  private:
