@@ -59,7 +59,7 @@ class Schema {
     if (auto col_idx = TryGetColIdx(col_name)) {
       return *col_idx;
     }
-    UNREACHABLE("Column does not exist");
+    UNREACHABLE("Column does not exist: " + col_name + " in " + ToString());
   }
 
   /**
