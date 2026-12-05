@@ -273,6 +273,11 @@ auto RobinHoodHashSet<K, H, E>::GetBucket(const K &key) const -> size_t {
 
 template <typename K, typename H, typename E>
 auto RobinHoodHashSet<K, H, E>::Size() const -> size_t {
+  // A snapshot across counters must not combine different membership states.
+  std::vector<std::unique_lock<std::mutex>> locks;
+  for (size_t i = 0; i < capacity_; i++) {
+    locks.emplace_back(buckets_[i].latch);
+  }
   size_t size = 0;
   for (const auto &count : counts_) {
     size += count.value.load(std::memory_order_relaxed);
