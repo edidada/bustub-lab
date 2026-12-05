@@ -15,6 +15,8 @@ A miss trims the appropriate ghost tail according to the course variant.
 Eviction walks the preferred list from its LRU end, skips pinned frames, and
 falls back to the other list. Remove deletes an evictable frame without making
 a ghost. A replacer mutex protects the lists, iterator maps, target and count.
+Frame IDs are nonnegative identifiers: the original sample uses frame 7 with
+capacity 7, so the replacer does not mistake that label for a buffer index.
 
 ## Buffer Pool Manager
 

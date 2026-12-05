@@ -40,7 +40,7 @@ auto ArcReplacer::Evict() -> std::optional<frame_id_t> {
 
 void ArcReplacer::RecordAccess(frame_id_t frame_id, page_id_t page_id, [[maybe_unused]] AccessType access_type) {
   std::lock_guard lock(latch_);
-  if (frame_id < 0 || static_cast<size_t>(frame_id) >= replacer_size_) {
+  if (frame_id < 0) {
     throw std::out_of_range("invalid ARC frame");
   }
   auto found = alive_map_.find(frame_id);
@@ -92,7 +92,7 @@ void ArcReplacer::RecordAccess(frame_id_t frame_id, page_id_t page_id, [[maybe_u
 
 void ArcReplacer::SetEvictable(frame_id_t frame_id, bool set_evictable) {
   std::lock_guard lock(latch_);
-  if (frame_id < 0 || static_cast<size_t>(frame_id) >= replacer_size_) {
+  if (frame_id < 0) {
     throw std::out_of_range("invalid ARC frame");
   }
   auto found = alive_map_.find(frame_id);
