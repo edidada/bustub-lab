@@ -190,6 +190,23 @@ auto RobinHoodHashSet<K, H, E>::Insert(const K &key) -> bool {
     return false;
   }
   size_t home = hasher_(key) % capacity_;
+  {
+    std::lock_guard lock(buckets_[home].latch);
+    auto &bucket = buckets_[home];
+    // A virgin home bucket cannot hide a duplicate farther down the chain.
+    // This common case needs neither a probe-chain allocation nor extra latches.
+    if (!bucket.used) {
+      bucket.key = key;
+      bucket.used = true;
+      bucket.distance = 0;
+      counts_[home % counts_.size()].value.fetch_add(1, std::memory_order_relaxed);
+      return true;
+    }
+    if (bucket.key && key_equal_(*bucket.key, key)) {
+      bucket.key = key;
+      return true;
+    }
+  }
   auto locks = LockChain(home);
   size_t existing = FindLocked(key, home, locks.size());
   if (existing != capacity_) {
