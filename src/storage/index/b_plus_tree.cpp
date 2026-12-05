@@ -99,13 +99,21 @@ auto BPLUSTREE_TYPE::IsEmpty() const -> bool {
   if (root == INVALID_PAGE_ID) {
     return true;
   }
-  auto guard = bpm_->ReadPage(root);
-  header.Drop();
-  if (guard.template As<BPlusTreePage>()->IsLeafPage()) {
-    auto *leaf = guard.template As<LeafPage>();
-    return static_cast<size_t>(leaf->GetSize()) == leaf->GetTombstones().size();
-  }
-  return false;
+  auto scan = [&](auto &&self, page_id_t id) -> bool {
+    auto guard = bpm_->ReadPage(id);
+    if (guard.template As<BPlusTreePage>()->IsLeafPage()) {
+      auto *leaf = guard.template As<LeafPage>();
+      return static_cast<size_t>(leaf->GetSize()) == leaf->GetTombstones().size();
+    }
+    auto *internal = guard.template As<InternalPage>();
+    for (int i = 0; i < internal->GetSize(); i++) {
+      if (!self(self, internal->ValueAt(i))) {
+        return false;
+      }
+    }
+    return true;
+  };
+  return scan(scan, root);
 }
 
 /*****************************************************************************
@@ -329,10 +337,21 @@ void BPLUSTREE_TYPE::Remove(const KeyType &key) {
     bool fixed = false;
 
     if (page->IsLeafPage()) {
-      auto *leaf = ctx.write_set_[level].template AsMut<LeafPage>();
+      std::optional<WritePageGuard> left_guard;
       if (left_pid != INVALID_PAGE_ID) {
-        auto left_guard = bpm_->WritePage(left_pid);
-        auto *left = left_guard.template AsMut<LeafPage>();
+        // Sibling latches always go left to right, matching iterator latch coupling.
+        // The parent write latch keeps the child identity stable during reacquisition.
+        auto current_id = ctx.write_set_[level].GetPageId();
+        ctx.write_set_[level].Drop();
+        left_guard.emplace(bpm_->WritePage(left_pid));
+        ctx.write_set_[level] = bpm_->WritePage(current_id);
+      }
+      auto *leaf = ctx.write_set_[level].template AsMut<LeafPage>();
+      if (leaf->GetSize() >= leaf->GetMinSize()) {
+        break;
+      }
+      if (left_guard.has_value()) {
+        auto *left = left_guard->template AsMut<LeafPage>();
         while (leaf->GetSize() < leaf->GetMinSize() && left->GetSize() > left->GetMinSize()) {
           left->MoveOneTo(leaf, left->GetSize() - 1, 0);
         }
@@ -366,8 +385,7 @@ void BPLUSTREE_TYPE::Remove(const KeyType &key) {
         const page_id_t victim = ctx.write_set_[level].GetPageId();
         const page_id_t next_of_victim = leaf->GetNextPageId();
         {
-          auto left_guard = bpm_->WritePage(left_pid);
-          auto *left = left_guard.template AsMut<LeafPage>();
+          auto *left = left_guard->template AsMut<LeafPage>();
           leaf->MoveEntriesTo(left, 0);
           left->SetNextPageId(next_of_victim);
         }

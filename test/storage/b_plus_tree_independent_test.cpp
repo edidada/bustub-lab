@@ -1,5 +1,7 @@
+#include <atomic>
 #include <map>
 #include <random>
+#include <thread>  // NOLINT
 #include <vector>
 
 #include "buffer/buffer_pool_manager.h"
@@ -52,9 +54,59 @@ void CheckRandomHistory() {
     tree.Remove(key);
   }
   ASSERT_TRUE(tree.Begin().IsEnd());
+  ASSERT_TRUE(tree.IsEmpty());
 }
 TEST(BPlusTreeIndependent, RandomNoTombs) { CheckRandomHistory<0>(); }
 TEST(BPlusTreeIndependent, RandomOneTomb) { CheckRandomHistory<1>(); }
 TEST(BPlusTreeIndependent, RandomTwoTombs) { CheckRandomHistory<2>(); }
 TEST(BPlusTreeIndependent, RandomThreeTombs) { CheckRandomHistory<3>(); }
+TEST(BPlusTreeIndependent, ScanDuringMergeAndSplit) {
+  auto schema = ParseCreateStatement("a bigint");
+  GenericComparator<8> comparator(schema.get());
+  DiskManagerUnlimitedMemory disk;
+  BufferPoolManager bpm(32, &disk);
+  BPlusTree<GenericKey<8>, RID, GenericComparator<8>, 2> tree("scan", bpm.NewPage(), &bpm, comparator, 4, 4);
+  for (int value = 0; value < 100; value++) {
+    GenericKey<8> key;
+    key.SetFromInteger(value);
+    tree.Insert(key, RID(0, value));
+  }
+  std::atomic<bool> valid{true};
+  std::thread reader([&] {
+    for (int scan = 0; scan < 500; scan++) {
+      int64_t previous = -1;
+      for (auto it = tree.Begin(); it != tree.End(); ++it) {
+        auto value = (*it).first.GetAsInteger();
+        if (value <= previous || value >= 100) {
+          valid = false;
+        }
+        previous = value;
+      }
+    }
+  });
+  std::thread writer([&] {
+    for (int round = 0; round < 30; round++) {
+      for (int value = 0; value < 100; value++) {
+        GenericKey<8> key;
+        key.SetFromInteger(value);
+        tree.Remove(key);
+      }
+      for (int value = 99; value >= 0; value--) {
+        GenericKey<8> key;
+        key.SetFromInteger(value);
+        if (!tree.Insert(key, RID(0, value))) {
+          valid = false;
+        }
+      }
+    }
+  });
+  reader.join();
+  writer.join();
+  ASSERT_TRUE(valid);
+  int count = 0;
+  for (auto it = tree.Begin(); it != tree.End(); ++it) {
+    ASSERT_EQ((*it).first.GetAsInteger(), count++);
+  }
+  ASSERT_EQ(count, 100);
+}
 }  // namespace bustub

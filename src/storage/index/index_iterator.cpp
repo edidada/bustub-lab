@@ -63,15 +63,16 @@ void INDEXITERATOR_TYPE::SkipToValidEntry() {
     }
     // Move on to the next leaf page.
     page_id_t next = leaf->GetNextPageId();
-    guard_.reset();
     if (next == INVALID_PAGE_ID) {
+      guard_.reset();
       page_id_ = INVALID_PAGE_ID;
       index_ = 0;
       return;
     }
     page_id_ = next;
     index_ = 0;
-    guard_.emplace(bpm_->ReadPage(next));
+    auto next_guard = bpm_->ReadPage(next);
+    guard_.emplace(std::move(next_guard));
   }
 }
 
