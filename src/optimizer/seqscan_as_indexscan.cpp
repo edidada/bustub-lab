@@ -55,7 +55,7 @@ auto Optimizer::OptimizeSeqScanAsIndexScan(const AbstractPlanNodeRef &plan) -> A
   for (const auto &child : plan->GetChildren()) {
     children.push_back(OptimizeSeqScanAsIndexScan(child));
   }
-  auto optimized = plan->CloneWithChildren(std::move(children));
+  AbstractPlanNodeRef optimized = plan->CloneWithChildren(std::move(children));
   if (optimized->GetType() != PlanType::SeqScan) {
     return optimized;
   }
