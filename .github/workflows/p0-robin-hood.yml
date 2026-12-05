@@ -16,6 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y ninja-build clang-18 clang-format-18 clang-tidy-18
+      - run: clang-tidy-18 --version && clang-tidy-18 --verify-config
       - run: clang-format-18 --dry-run --Werror src/primer/robin_hood_hash_set.cpp src/include/primer/robin_hood_hash_set.h
       - run: |
           python3 build_support/cpplint.py --verbose=2 --quiet --linelength=120 --filter=-legal/copyright,-build/header_guard,-runtime/references src/primer/robin_hood_hash_set.cpp src/include/primer/robin_hood_hash_set.h
