@@ -13,6 +13,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -104,7 +105,10 @@ class RobinHoodHashSet {
   auto FindLocked(const KeyType &key, size_t home, size_t length) const -> size_t;
   std::unique_ptr<Bucket[]> buckets_;
   size_t capacity_{0};
-  std::atomic<size_t> size_{0};
+  struct alignas(64) CountShard {
+    std::atomic<size_t> value{0};
+  };
+  std::array<CountShard, 64> counts_{};
   Hash hasher_;
   KeyEqual key_equal_;
 };
@@ -122,16 +126,21 @@ template <typename K, typename H, typename E>
 RobinHoodHashSet<K, H, E>::RobinHoodHashSet(RobinHoodHashSet &&other) noexcept
     : buckets_(std::move(other.buckets_)),
       capacity_(std::exchange(other.capacity_, 0)),
-      size_(other.size_.exchange(0)),
       hasher_(std::move(other.hasher_)),
-      key_equal_(std::move(other.key_equal_)) {}
+      key_equal_(std::move(other.key_equal_)) {
+  for (size_t i = 0; i < counts_.size(); i++) {
+    counts_[i].value.store(other.counts_[i].value.exchange(0));
+  }
+}
 
 template <typename K, typename H, typename E>
 auto RobinHoodHashSet<K, H, E>::operator=(RobinHoodHashSet &&other) noexcept -> RobinHoodHashSet & {
   if (this != &other) {
     buckets_ = std::move(other.buckets_);
     capacity_ = std::exchange(other.capacity_, 0);
-    size_.store(other.size_.exchange(0));
+    for (size_t i = 0; i < counts_.size(); i++) {
+      counts_[i].value.store(other.counts_[i].value.exchange(0));
+    }
     hasher_ = std::move(other.hasher_);
     key_equal_ = std::move(other.key_equal_);
   }
@@ -204,7 +213,7 @@ auto RobinHoodHashSet<K, H, E>::Insert(const K &key) -> bool {
       bucket.key = std::move(pending);
       bucket.used = true;
       bucket.distance = distance;
-      size_.fetch_add(1, std::memory_order_relaxed);
+      counts_[home % counts_.size()].value.fetch_add(1, std::memory_order_relaxed);
       return true;
     }
     if (distance > bucket.distance) {
@@ -227,7 +236,7 @@ auto RobinHoodHashSet<K, H, E>::Remove(const K &key) -> bool {
     return false;
   }
   buckets_[index].key.reset();
-  size_.fetch_sub(1, std::memory_order_relaxed);
+  counts_[home % counts_.size()].value.fetch_sub(1, std::memory_order_relaxed);
   return true;
 }
 
@@ -242,7 +251,9 @@ void RobinHoodHashSet<K, H, E>::Clear() {
     buckets_[i].used = false;
     buckets_[i].distance = 0;
   }
-  size_.store(0);
+  for (auto &count : counts_) {
+    count.value.store(0);
+  }
 }
 
 template <typename K, typename H, typename E>
@@ -262,7 +273,11 @@ auto RobinHoodHashSet<K, H, E>::GetBucket(const K &key) const -> size_t {
 
 template <typename K, typename H, typename E>
 auto RobinHoodHashSet<K, H, E>::Size() const -> size_t {
-  return size_.load(std::memory_order_relaxed);
+  size_t size = 0;
+  for (const auto &count : counts_) {
+    size += count.value.load(std::memory_order_relaxed);
+  }
+  return size;
 }
 
 template <typename K, typename H, typename E>
