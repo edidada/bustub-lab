@@ -76,12 +76,11 @@ class SimpleAggregationHashTable {
           result->aggregates_[i] = result->aggregates_[i].Add(ValueFactory::GetIntegerValue(1));
           break;
         case AggregationType::CountAggregate:
+          if (result->aggregates_[i].IsNull()) {
+            result->aggregates_[i] = ValueFactory::GetIntegerValue(0);
+          }
           if (!input_value.IsNull()) {
-            if (result->aggregates_[i].IsNull()) {
-              result->aggregates_[i] = ValueFactory::GetIntegerValue(1);
-            } else {
-              result->aggregates_[i] = result->aggregates_[i].Add(ValueFactory::GetIntegerValue(1));
-            }
+            result->aggregates_[i] = result->aggregates_[i].Add(ValueFactory::GetIntegerValue(1));
           }
           break;
         case AggregationType::SumAggregate:

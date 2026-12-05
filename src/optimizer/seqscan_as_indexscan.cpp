@@ -70,11 +70,13 @@ auto Optimizer::OptimizeSeqScanAsIndexScan(const bustub::AbstractPlanNodeRef &pl
     uint32_t column_idx = 0;
     AbstractExpressionRef key_expr;
     bool is_point_lookup = false;
-    if (left_column != nullptr && right_column == nullptr) {
+    if (left_column != nullptr &&
+        dynamic_cast<const ConstantValueExpression *>(comparison->children_[1].get()) != nullptr) {
       column_idx = left_column->GetColIdx();
       key_expr = comparison->children_[1];
       is_point_lookup = true;
-    } else if (left_column == nullptr && right_column != nullptr) {
+    } else if (right_column != nullptr &&
+               dynamic_cast<const ConstantValueExpression *>(comparison->children_[0].get()) != nullptr) {
       column_idx = right_column->GetColIdx();
       key_expr = comparison->children_[0];
       is_point_lookup = true;

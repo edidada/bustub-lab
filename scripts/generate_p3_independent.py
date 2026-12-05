@@ -49,6 +49,7 @@ for i in range(40):
     cutoff = rng.randrange(240)
     query(f"SELECT id,k,g FROM oracle_left WHERE id>{cutoff} AND g={i % 5}")
 statement("CREATE INDEX oracle_id ON oracle_left(id)")
+query("SELECT id,k,g FROM oracle_left WHERE id=k+1")
 for i in range(20):
     first, second = rng.randrange(240), rng.randrange(240)
     query(f"SELECT id,k,g FROM oracle_left WHERE id={first} OR id={second}", " +ensure:index_scan")
