@@ -19,7 +19,7 @@ jobs:
       - run: clang-format-18 --dry-run --Werror src/primer/robin_hood_hash_set.cpp src/include/primer/robin_hood_hash_set.h
       - run: |
           python3 build_support/cpplint.py --verbose=2 --quiet --linelength=120 --filter=-legal/copyright,-build/header_guard,-runtime/references src/primer/robin_hood_hash_set.cpp src/include/primer/robin_hood_hash_set.h
-      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.mode }} -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.mode }} -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 -DCLANG_TIDY_BIN=/usr/bin/clang-tidy-18
       - run: cmake --build build -j2 --target robin_hood_hash_set_test robin_hood_independent_test
       - run: cmake --build build --target check-clang-tidy-p0
       - run: ./build/test/robin_hood_hash_set_test | tee p0-tests.log
