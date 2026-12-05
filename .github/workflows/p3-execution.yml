@@ -1,0 +1,38 @@
+name: Fall2026 P3 query execution
+on:
+  push:
+    branches: [edidada/15445-p3-execution]
+  workflow_dispatch:
+jobs:
+  p3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [Debug, Release]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build clang-18 clang-format-18 clang-tidy-18
+      - run: |
+          clang-format-18 --dry-run --Werror src/buffer/arc_replacer.cpp src/buffer/buffer_pool_manager.cpp src/execution/aggregation_executor.cpp src/execution/delete_executor.cpp src/execution/execution_common.cpp src/execution/external_merge_sort_executor.cpp src/execution/hash_join_executor.cpp src/execution/index_scan_executor.cpp src/execution/insert_executor.cpp src/execution/limit_executor.cpp src/execution/nested_index_join_executor.cpp src/execution/nested_loop_join_executor.cpp src/execution/seq_scan_executor.cpp src/execution/sort_executor.cpp src/execution/topn_executor.cpp src/execution/update_executor.cpp src/execution/window_function_executor.cpp src/include/buffer/arc_replacer.h src/include/buffer/buffer_pool_manager.h src/include/execution/executors/aggregation_executor.h src/include/execution/executors/delete_executor.h src/include/execution/executors/external_merge_sort_executor.h src/include/execution/executors/hash_join_executor.h src/include/execution/executors/index_scan_executor.h src/include/execution/executors/insert_executor.h src/include/execution/executors/limit_executor.h src/include/execution/executors/nested_index_join_executor.h src/include/execution/executors/nested_loop_join_executor.h src/include/execution/executors/seq_scan_executor.h src/include/execution/executors/sort_executor.h src/include/execution/executors/topn_executor.h src/include/execution/executors/update_executor.h src/include/execution/executors/window_function_executor.h src/include/execution/plans/aggregation_plan.h src/include/storage/index/index_iterator.h src/include/storage/page/b_plus_tree_internal_page.h src/include/storage/page/b_plus_tree_leaf_page.h src/include/storage/page/intermediate_result_page.h src/optimizer/nlj_as_hash_join.cpp src/optimizer/seqscan_as_indexscan.cpp src/optimizer/sort_limit_as_topn.cpp src/storage/disk/disk_scheduler.cpp src/storage/index/b_plus_tree.cpp src/storage/index/index_iterator.cpp src/storage/page/b_plus_tree_internal_page.cpp src/storage/page/b_plus_tree_leaf_page.cpp src/storage/page/b_plus_tree_page.cpp src/storage/page/page_guard.cpp
+          python3 build_support/cpplint.py --verbose=2 --quiet --linelength=120 --filter=-legal/copyright,-build/header_guard,-runtime/references src/buffer/arc_replacer.cpp src/buffer/buffer_pool_manager.cpp src/execution/aggregation_executor.cpp src/execution/delete_executor.cpp src/execution/execution_common.cpp src/execution/external_merge_sort_executor.cpp src/execution/hash_join_executor.cpp src/execution/index_scan_executor.cpp src/execution/insert_executor.cpp src/execution/limit_executor.cpp src/execution/nested_index_join_executor.cpp src/execution/nested_loop_join_executor.cpp src/execution/seq_scan_executor.cpp src/execution/sort_executor.cpp src/execution/topn_executor.cpp src/execution/update_executor.cpp src/execution/window_function_executor.cpp src/include/buffer/arc_replacer.h src/include/buffer/buffer_pool_manager.h src/include/execution/executors/aggregation_executor.h src/include/execution/executors/delete_executor.h src/include/execution/executors/external_merge_sort_executor.h src/include/execution/executors/hash_join_executor.h src/include/execution/executors/index_scan_executor.h src/include/execution/executors/insert_executor.h src/include/execution/executors/limit_executor.h src/include/execution/executors/nested_index_join_executor.h src/include/execution/executors/nested_loop_join_executor.h src/include/execution/executors/seq_scan_executor.h src/include/execution/executors/sort_executor.h src/include/execution/executors/topn_executor.h src/include/execution/executors/update_executor.h src/include/execution/executors/window_function_executor.h src/include/execution/plans/aggregation_plan.h src/include/storage/index/index_iterator.h src/include/storage/page/b_plus_tree_internal_page.h src/include/storage/page/b_plus_tree_leaf_page.h src/include/storage/page/intermediate_result_page.h src/optimizer/nlj_as_hash_join.cpp src/optimizer/seqscan_as_indexscan.cpp src/optimizer/sort_limit_as_topn.cpp src/storage/disk/disk_scheduler.cpp src/storage/index/b_plus_tree.cpp src/storage/index/index_iterator.cpp src/storage/page/b_plus_tree_internal_page.cpp src/storage/page/b_plus_tree_leaf_page.cpp src/storage/page/b_plus_tree_page.cpp src/storage/page/page_guard.cpp
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.mode }} -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+      - run: cmake --build build -j2 --target sqllogictest
+      - run: cmake --build build --target check-clang-tidy-p3
+      - run: |
+          mkdir -p results
+          for file in test/sql/p3.[0-9]*.slt; do
+            timeout 300 ./build/bin/bustub-sqllogictest "$file" --in-memory -d | tee "results/$(basename "$file").log"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p3-${{ matrix.mode }}
+          path: |
+            results/
+            *.log
+            *.diff
