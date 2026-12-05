@@ -1,0 +1,33 @@
+name: Fall2026 P1 ARC buffer pool
+on:
+  push:
+    branches: [edidada/15445-p1-arc]
+  workflow_dispatch:
+jobs:
+  p1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [Debug, Release]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build clang-18 clang-format-18
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.mode }} -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+      - run: cmake --build build -j2 --target arc_replacer_test disk_scheduler_test page_guard_test buffer_pool_manager_test bpm-bench
+      - run: |
+          for target in arc_replacer disk_scheduler page_guard buffer_pool_manager; do
+            timeout 300 ./build/test/${target}_test --gtest_also_run_disabled_tests | tee ${target}.log
+          done
+      - run: timeout 60 ./build/bin/bustub-bpm-bench --duration 1000 --latency 1 | tee benchmark.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p1-${{ matrix.mode }}
+          path: |
+            *.log
+            build/test/*.xml
