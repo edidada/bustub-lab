@@ -103,12 +103,12 @@ class RobinHoodHashSet {
   // acquisitions use try_lock and retry, so wrapped chains cannot deadlock.
   auto LockChain(size_t home) const -> std::vector<std::unique_lock<std::mutex>>;
   auto FindLocked(const KeyType &key, size_t home, size_t length) const -> size_t;
-  std::unique_ptr<Bucket[]> buckets_;
-  size_t capacity_{0};
   struct alignas(64) CountShard {
     std::atomic<size_t> value_{0};
   };
   std::array<CountShard, 64> counts_{};
+  std::unique_ptr<Bucket[]> buckets_;
+  size_t capacity_{0};
   Hash hasher_;
   KeyEqual key_equal_;
 };
