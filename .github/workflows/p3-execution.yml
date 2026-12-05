@@ -30,7 +30,7 @@ jobs:
           done
       - run: |
           python3 scripts/generate_p3_independent.py
-          timeout 300 ./build/bin/bustub-sqllogictest test/sql/p3-independent.slt --in-memory --bpm-size 16 --check-min-disk-write 1 --check-min-disk-delete 1 -d | tee results/p3-independent.log
+          timeout 300 ./build/bin/bustub-sqllogictest test/sql/p3-independent.slt --bpm-size 16 --check-min-disk-write 1 --check-min-disk-delete 1 -d | tee results/p3-independent.log
       - run: cmake --build build --target check-clang-tidy-p3
       - uses: actions/upload-artifact@v4
         if: always()

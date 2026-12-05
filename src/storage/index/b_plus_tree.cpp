@@ -235,6 +235,7 @@ auto BPLUSTREE_TYPE::Insert(const KeyType &key, const ValueType &value) -> bool 
     }
     // Split through temporary entries, never writing beyond a physical page.
     std::vector<std::pair<KeyType, page_id_t>> entries;
+    entries.reserve(parent->GetSize() + 1);
     for (int i = 0; i < parent->GetSize(); i++) {
       entries.emplace_back(parent->KeyAt(i), parent->ValueAt(i));
     }

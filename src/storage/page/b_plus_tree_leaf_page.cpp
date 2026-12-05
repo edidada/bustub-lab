@@ -228,6 +228,7 @@ FULL_INDEX_TEMPLATE_ARGUMENTS
 auto B_PLUS_TREE_LEAF_PAGE_TYPE::SplitInsertTo(BPlusTreeLeafPage *that, int index, const KeyType &key,
                                                const ValueType &value) -> KeyType {
   std::vector<std::pair<KeyType, ValueType>> entries;
+  entries.reserve(GetSize() + 1);
   for (int i = 0; i < GetSize(); i++) {
     entries.emplace_back(KeyAt(i), ValueAt(i));
   }
