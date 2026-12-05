@@ -19,8 +19,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ninja-build clang-18 clang-format-18 clang-tidy-18
       - run: |
           clang-format-18 --dry-run --Werror src/buffer/arc_replacer.cpp src/include/buffer/arc_replacer.h src/buffer/buffer_pool_manager.cpp src/include/buffer/buffer_pool_manager.h src/storage/disk/disk_scheduler.cpp src/storage/page/page_guard.cpp
-          python3 -m pip install cpplint==2.0.2
-          cpplint --filter=-legal/copyright,-build/header_guard,-runtime/references src/buffer/arc_replacer.cpp src/include/buffer/arc_replacer.h src/buffer/buffer_pool_manager.cpp src/include/buffer/buffer_pool_manager.h src/storage/disk/disk_scheduler.cpp src/storage/page/page_guard.cpp
+          python3 build_support/cpplint.py --verbose=2 --quiet --linelength=120 --filter=-legal/copyright,-build/header_guard,-runtime/references src/buffer/arc_replacer.cpp src/include/buffer/arc_replacer.h src/buffer/buffer_pool_manager.cpp src/include/buffer/buffer_pool_manager.h src/storage/disk/disk_scheduler.cpp src/storage/page/page_guard.cpp
       - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.mode }} -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
       - run: cmake --build build -j2 --target arc_replacer_test disk_scheduler_test page_guard_test buffer_pool_manager_test bpm_independent_test bpm-bench
       - run: cmake --build build --target check-clang-tidy-p1
