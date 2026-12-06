@@ -21,20 +21,15 @@
 
 namespace bustub {
 
-namespace {
-
 /** @brief Synchronously issue a single disk request and wait for its completion. */
-void RunDiskRequest(const std::shared_ptr<DiskScheduler> &disk_scheduler, bool is_write, page_id_t page_id,
-                    FrameHeader &frame) {
-  auto promise = disk_scheduler->CreatePromise();
+void BufferPoolManager::RunDiskRequest(bool is_write, page_id_t page_id, FrameHeader &frame) {
+  auto promise = disk_scheduler_->CreatePromise();
   auto future = promise.get_future();
   std::vector<DiskRequest> requests;
   requests.push_back({is_write, frame.GetDataMut(), page_id, std::move(promise)});
-  disk_scheduler->Schedule(requests);
+  disk_scheduler_->Schedule(requests);
   future.get();
 }
-
-}  // namespace
 
 /**
  * @brief The constructor for a `FrameHeader` that initializes all fields to default values.
@@ -207,7 +202,7 @@ auto BufferPoolManager::PinPage(page_id_t page_id,
       // The frame is being reused: evict the page that used to live here.
       const page_id_t old_page_id = frame->page_id_.value();
       if (frame->is_dirty_) {
-        RunDiskRequest(disk_scheduler_, true, old_page_id, *frame);
+        RunDiskRequest(true, old_page_id, *frame);
       }
       page_table_.erase(old_page_id);
     }
@@ -222,7 +217,7 @@ auto BufferPoolManager::PinPage(page_id_t page_id,
   replacer_->SetEvictable(frame->frame_id_, false);
 
   if (needs_read) {
-    RunDiskRequest(disk_scheduler_, false, page_id, *frame);
+    RunDiskRequest(false, page_id, *frame);
   }
 
   return frame;
@@ -384,7 +379,7 @@ auto BufferPoolManager::FlushPageUnsafe(page_id_t page_id) -> bool {
   }
   auto frame = frames_[it->second];
   if (frame->is_dirty_.exchange(false)) {
-    RunDiskRequest(disk_scheduler_, true, page_id, *frame);
+    RunDiskRequest(true, page_id, *frame);
   }
   return true;
 }
