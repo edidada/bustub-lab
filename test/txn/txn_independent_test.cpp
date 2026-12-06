@@ -1,8 +1,11 @@
 #include <algorithm>
+#include <map>
 #include <mutex>  // NOLINT
 #include <random>
 #include <set>
+#include <string>
 #include <thread>  // NOLINT
+#include <utility>
 #include <vector>
 #include "catalog/column.h"
 #include "common/bustub_instance.h"
@@ -109,5 +112,92 @@ TEST(TxnIndependentTest, RandomUndoBeforeImageOracle) {
       EXPECT_TRUE(restored->GetValue(&schema, column).CompareExactlyEquals(original.GetValue(&schema, column)));
     }
   }
+}
+namespace {
+class RowsWriter : public ResultWriter {
+ public:
+  void WriteCell(const std::string &cell) override { row_.push_back(cell); }
+  void WriteHeaderCell(const std::string &cell) override {}
+  void BeginHeader() override {}
+  void EndHeader() override {}
+  void BeginRow() override { row_.clear(); }
+  void EndRow() override { rows_.push_back(row_); }
+  void BeginTable(bool simplified_output) override {}
+  void EndTable() override {}
+  std::vector<std::vector<std::string>> rows_;
+
+ private:
+  std::vector<std::string> row_;
+};
+void ExpectSnapshot(BusTubInstance *database, Transaction *txn, const std::map<int, int> &expected) {
+  RowsWriter writer;
+  ASSERT_TRUE(database->ExecuteSqlTxn("SELECT k,v FROM oracle_versions ORDER BY k", writer, txn));
+  std::vector<std::vector<std::string>> rows;
+  rows.reserve(expected.size());
+  for (const auto &[key, value] : expected) {
+    rows.push_back({std::to_string(key), std::to_string(value)});
+  }
+  EXPECT_EQ(writer.rows_, rows);
+  for (int key = 0; key < 16; key++) {
+    RowsWriter point;
+    ASSERT_TRUE(database->ExecuteSqlTxn("SELECT k,v FROM oracle_versions WHERE k=" + std::to_string(key), point, txn));
+    auto entry = expected.find(key);
+    if (entry == expected.end()) {
+      EXPECT_TRUE(point.rows_.empty());
+    } else {
+      EXPECT_EQ(point.rows_,
+                (std::vector<std::vector<std::string>>{{std::to_string(key), std::to_string(entry->second)}}));
+    }
+  }
+}
+}  // namespace
+TEST(TxnIndependentTest, SnapshotHistoryAgainstMapWithAbortAndGarbageCollection) {
+  BusTubInstance database;
+  NoopWriter sink;
+  ASSERT_TRUE(database.ExecuteSql("CREATE TABLE oracle_versions(k INT PRIMARY KEY, v INT)", sink));
+  std::map<int, int> committed;
+  std::vector<std::pair<Transaction *, std::map<int, int>>> readers;
+  std::mt19937 random(4445);
+  for (int iteration = 0; iteration < 100; iteration++) {
+    if (iteration % 10 == 0) {
+      readers.emplace_back(database.txn_manager_->Begin(), committed);
+    }
+    auto *writer = database.txn_manager_->Begin();
+    auto candidate = committed;
+    int key = static_cast<int>(random() % 16);
+    int value = static_cast<int>(random() % 10000);
+    std::string sql;
+    if (candidate.count(key) == 0) {
+      sql = "INSERT INTO oracle_versions VALUES (" + std::to_string(key) + "," + std::to_string(value) + ")";
+      candidate[key] = value;
+    } else if (iteration % 3 == 0) {
+      sql = "DELETE FROM oracle_versions WHERE k=" + std::to_string(key);
+      candidate.erase(key);
+    } else {
+      sql = "UPDATE oracle_versions SET v=" + std::to_string(value) + " WHERE k=" + std::to_string(key);
+      candidate[key] = value;
+    }
+    ASSERT_TRUE(database.ExecuteSqlTxn(sql, sink, writer));
+    ExpectSnapshot(&database, writer, candidate);
+    if (iteration % 7 == 0) {
+      database.txn_manager_->Abort(writer);
+    } else {
+      ASSERT_TRUE(database.txn_manager_->Commit(writer));
+      committed = candidate;
+    }
+    if (iteration % 10 == 9) {
+      database.txn_manager_->GarbageCollection();
+      for (const auto &[reader, expected] : readers) {
+        ExpectSnapshot(&database, reader, expected);
+      }
+    }
+  }
+  auto *latest = database.txn_manager_->Begin();
+  ExpectSnapshot(&database, latest, committed);
+  ASSERT_TRUE(database.txn_manager_->Commit(latest));
+  for (const auto &[reader, expected] : readers) {
+    ASSERT_TRUE(database.txn_manager_->Commit(reader));
+  }
+  database.txn_manager_->GarbageCollection();
 }
 }  // namespace bustub
