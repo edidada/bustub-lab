@@ -4,6 +4,7 @@
 #include <vector>
 #include "catalog/catalog.h"
 #include "common/exception.h"
+#include "execution/execution_common.h"
 #include "type/value_factory.h"
 
 namespace bustub {
@@ -21,7 +22,6 @@ auto DeleteExecutor::Next(std::vector<Tuple> *tuple_batch, std::vector<RID> *rid
     return false;
   }
   auto table = exec_ctx_->GetCatalog()->GetTable(plan_->GetTableOid());
-  auto indexes = exec_ctx_->GetCatalog()->GetTableIndexes(table->name_);
   auto *heap = table->table_.get();
   auto *txn = exec_ctx_->GetTransaction();
   int32_t count = 0;
@@ -35,14 +35,7 @@ auto DeleteExecutor::Next(std::vector<Tuple> *tuple_batch, std::vector<RID> *rid
     }
   }
   for (const auto &[rid, tuple] : targets) {
-    if (heap->GetTupleMeta(rid).is_deleted_) {
-      continue;
-    }
-    heap->UpdateTupleMeta(TupleMeta{0, true}, rid);
-    for (const auto &index : indexes) {
-      auto key = tuple.KeyFromTuple(table->schema_, index->key_schema_, index->index_->GetKeyAttrs());
-      index->index_->DeleteEntry(key, rid, txn);
-    }
+    WriteTupleVersion(exec_ctx_->GetTransactionManager(), txn, heap, table->oid_, rid, &table->schema_, nullptr);
     count++;
   }
   has_emitted_ = true;

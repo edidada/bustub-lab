@@ -4,6 +4,7 @@
 #include <vector>
 #include "catalog/catalog.h"
 #include "common/exception.h"
+#include "concurrency/transaction_manager.h"
 #include "type/value_factory.h"
 
 namespace bustub {
@@ -29,13 +30,15 @@ auto InsertExecutor::Next(std::vector<Tuple> *tuple_batch, std::vector<RID> *rid
   std::vector<RID> rids;
   while (child_executor_->Next(&tuples, &rids, BUSTUB_BATCH_SIZE)) {
     for (const auto &tuple : tuples) {
-      auto rid = heap->InsertTuple(TupleMeta{0, false}, tuple);
+      auto rid = heap->InsertTuple(TupleMeta{txn->GetTransactionTempTs(), false}, tuple);
       if (!rid.has_value()) {
         throw ExecutionException("insert tuple does not fit table page");
       }
+      txn->AppendWriteSet(table->oid_, *rid);
       for (const auto &index : indexes) {
         auto key = tuple.KeyFromTuple(table->schema_, index->key_schema_, index->index_->GetKeyAttrs());
         if (!index->index_->InsertEntry(key, *rid, txn)) {
+          txn->SetTainted();
           throw ExecutionException("duplicate index key");
         }
       }

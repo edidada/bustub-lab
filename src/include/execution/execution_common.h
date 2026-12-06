@@ -78,4 +78,8 @@ void TxnMgrDbg(const std::string &info, TransactionManager *txn_mgr, const Table
 // your implementation. Please add your own ones as necessary so that you do not need to write
 // the same code everywhere.
 
+/** Atomically update a row and its undo chain, rejecting writes outside the transaction snapshot. */
+void WriteTupleVersion(TransactionManager *txn_mgr, Transaction *txn, TableHeap *heap, table_oid_t table_oid, RID rid,
+                       const Schema *schema, const Tuple *target);
+
 }  // namespace bustub

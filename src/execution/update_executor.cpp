@@ -4,6 +4,7 @@
 #include <vector>
 #include "catalog/catalog.h"
 #include "common/exception.h"
+#include "execution/execution_common.h"
 #include "type/value_factory.h"
 
 namespace bustub {
@@ -22,7 +23,6 @@ auto UpdateExecutor::Next(std::vector<Tuple> *tuple_batch, std::vector<RID> *rid
     return false;
   }
   auto table = exec_ctx_->GetCatalog()->GetTable(plan_->GetTableOid());
-  auto indexes = exec_ctx_->GetCatalog()->GetTableIndexes(table->name_);
   auto *heap = table->table_.get();
   auto *txn = exec_ctx_->GetTransaction();
   int32_t count = 0;
@@ -36,30 +36,13 @@ auto UpdateExecutor::Next(std::vector<Tuple> *tuple_batch, std::vector<RID> *rid
     }
   }
   for (const auto &[rid, tuple] : targets) {
-    if (heap->GetTupleMeta(rid).is_deleted_) {
-      continue;
-    }
-    heap->UpdateTupleMeta(TupleMeta{0, true}, rid);
-    for (const auto &index : indexes) {
-      auto key = tuple.KeyFromTuple(table->schema_, index->key_schema_, index->index_->GetKeyAttrs());
-      index->index_->DeleteEntry(key, rid, txn);
-    }
     std::vector<Value> values;
     values.reserve(plan_->target_expressions_.size());
     for (const auto &expression : plan_->target_expressions_) {
       values.emplace_back(expression->Evaluate(&tuple, table->schema_));
     }
     Tuple replacement(std::move(values), &table->schema_);
-    auto new_rid = heap->InsertTuple(TupleMeta{0, false}, replacement);
-    if (!new_rid.has_value()) {
-      throw ExecutionException("updated tuple does not fit table page");
-    }
-    for (const auto &index : indexes) {
-      auto key = replacement.KeyFromTuple(table->schema_, index->key_schema_, index->index_->GetKeyAttrs());
-      if (!index->index_->InsertEntry(key, *new_rid, txn)) {
-        throw ExecutionException("duplicate updated index key");
-      }
-    }
+    WriteTupleVersion(exec_ctx_->GetTransactionManager(), txn, heap, table->oid_, rid, &table->schema_, &replacement);
     count++;
   }
   has_emitted_ = true;
