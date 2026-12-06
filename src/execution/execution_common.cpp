@@ -253,8 +253,9 @@ void WriteTupleVersion(TransactionManager *txn_mgr, Transaction *txn, TableHeap 
         GenerateNewUndoLog(schema, meta.is_deleted_ ? nullptr : &before, target, meta.ts_, link.value_or(UndoLink{}));
     link = txn->AppendUndoLog(log);
   }
-  auto unchanged = [meta, &before](const TupleMeta &current, const Tuple &tuple, RID, std::optional<UndoLink>) {
-    return current == meta && IsTupleContentEqual(tuple, before);
+  auto unchanged = [expected_meta = meta, expected_tuple = before](const TupleMeta &current, const Tuple &tuple, RID,
+                                                                   std::optional<UndoLink>) {
+    return current == expected_meta && IsTupleContentEqual(tuple, expected_tuple);
   };
   if (!UpdateTupleAndUndoLink(txn_mgr, rid, link, heap, txn, TupleMeta{temporary_ts, target == nullptr},
                               target == nullptr ? before : *target, std::move(unchanged))) {
