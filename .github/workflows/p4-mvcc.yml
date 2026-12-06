@@ -22,7 +22,7 @@ jobs:
           clang-format-18 --dry-run --Werror src/concurrency/transaction_manager.cpp src/concurrency/watermark.cpp src/include/concurrency/transaction_manager.h src/include/concurrency/watermark.h test/txn/txn_independent_test.cpp src/execution/execution_common.cpp src/execution/seq_scan_executor.cpp src/execution/insert_executor.cpp src/execution/delete_executor.cpp src/execution/update_executor.cpp src/include/execution/execution_common.h src/execution/index_scan_executor.cpp
           python3 build_support/cpplint.py --verbose=2 --quiet --linelength=120 --filter=-legal/copyright,-build/header_guard,-runtime/references src/concurrency/transaction_manager.cpp src/concurrency/watermark.cpp src/include/concurrency/transaction_manager.h src/include/concurrency/watermark.h test/txn/txn_independent_test.cpp src/execution/execution_common.cpp src/execution/seq_scan_executor.cpp src/execution/insert_executor.cpp src/execution/delete_executor.cpp src/execution/update_executor.cpp src/include/execution/execution_common.h src/execution/index_scan_executor.cpp
       - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.mode }} -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 -DCLANG_TIDY_BIN=/usr/bin/clang-tidy-15
-      - run: cmake --build build -j2 --target txn_timestamp_test txn_independent_test txn_scan_test txn_executor_test txn_index_test txn_index_concurrent_test txn_abort_serializable_test
+      - run: cmake --build build -j2 --target txn_timestamp_test txn_independent_test txn_scan_test txn_executor_test txn_index_test txn_index_concurrent_test txn_abort_serializable_test terrier-bench
       - run: |
           ./build/test/txn_timestamp_test --gtest_also_run_disabled_tests | tee timestamps.log
           ./build/test/txn_independent_test | tee independent.log
@@ -31,6 +31,9 @@ jobs:
           timeout 300 ./build/test/txn_index_test --gtest_also_run_disabled_tests | tee indexes.log
           timeout 300 ./build/test/txn_index_concurrent_test --gtest_also_run_disabled_tests | tee concurrent.log
           timeout 300 ./build/test/txn_abort_serializable_test --gtest_also_run_disabled_tests | tee serializable.log
+      - run: |
+          timeout 120 ./build/bin/bustub-terrier-bench --bench-1 --duration 3000 --threads 2 --terriers 10 --commit-threshold 100 2>&1 | tee bench1.log
+          timeout 120 ./build/bin/bustub-terrier-bench --bench-2 --duration 3000 --threads 2 --terriers 10 --commit-threshold 100 2>&1 | tee bench2.log
       - run: cmake --build build --target check-clang-tidy-p4
       - uses: actions/upload-artifact@v4
         if: always()

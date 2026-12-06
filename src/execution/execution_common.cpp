@@ -232,10 +232,7 @@ auto GenerateUpdatedUndoLog(const Schema *schema, const Tuple *base_tuple, const
 
 void WriteTupleVersion(TransactionManager *txn_mgr, Transaction *txn, TableHeap *heap, table_oid_t table_oid, RID rid,
                        const Schema *schema, const Tuple *target, bool require_deleted) {
-  auto guard = heap->AcquireTablePageWriteLock(rid);
-  auto *page = guard.AsMut<TablePage>();
-  auto [meta, before] = heap->GetTupleWithLockAcquired(rid, page);
-  auto link = txn_mgr->GetUndoLink(rid);
+  auto [meta, before, link] = GetTupleAndUndoLink(txn_mgr, heap, rid);
   const auto temporary_ts = txn->GetTransactionTempTs();
   if (meta.ts_ != temporary_ts && meta.ts_ > txn->GetReadTs()) {
     txn->SetTainted();
@@ -255,10 +252,15 @@ void WriteTupleVersion(TransactionManager *txn_mgr, Transaction *txn, TableHeap 
     auto log =
         GenerateNewUndoLog(schema, meta.is_deleted_ ? nullptr : &before, target, meta.ts_, link.value_or(UndoLink{}));
     link = txn->AppendUndoLog(log);
-    txn_mgr->UpdateUndoLink(rid, link);
   }
-  heap->UpdateTupleInPlaceWithLockAcquired(TupleMeta{temporary_ts, target == nullptr},
-                                           target == nullptr ? before : *target, rid, page);
+  auto unchanged = [meta, &before](const TupleMeta &current, const Tuple &tuple, RID, std::optional<UndoLink>) {
+    return current == meta && IsTupleContentEqual(tuple, before);
+  };
+  if (!UpdateTupleAndUndoLink(txn_mgr, rid, link, heap, txn, TupleMeta{temporary_ts, target == nullptr},
+                              target == nullptr ? before : *target, std::move(unchanged))) {
+    txn->SetTainted();
+    throw ExecutionException("MVCC concurrent row modification");
+  }
   txn->AppendWriteSet(table_oid, rid);
 }
 
