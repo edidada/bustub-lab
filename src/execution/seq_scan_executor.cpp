@@ -29,6 +29,7 @@ SeqScanExecutor::SeqScanExecutor(ExecutorContext *exec_ctx, const SeqScanPlanNod
 
 /** Initialize the sequential scan */
 void SeqScanExecutor::Init() {
+  exec_ctx_->GetTransaction()->AppendScanPredicate(plan_->GetTableOid(), plan_->filter_predicate_);
   table_info_ = exec_ctx_->GetCatalog()->GetTable(plan_->GetTableOid());
   BUSTUB_ASSERT(table_info_ != nullptr, "table not found");
   table_heap_ = table_info_->table_.get();

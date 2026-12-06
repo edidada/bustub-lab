@@ -35,6 +35,9 @@ auto UpdateExecutor::Next(std::vector<Tuple> *tuple_batch, std::vector<RID> *rid
       targets.emplace_back(rids[i], tuples[i]);
     }
   }
+  std::vector<Tuple> pending_inserts;
+  pending_inserts.reserve(targets.size());
+  auto indexes = exec_ctx_->GetCatalog()->GetTableIndexes(table->name_);
   for (const auto &[rid, tuple] : targets) {
     std::vector<Value> values;
     values.reserve(plan_->target_expressions_.size());
@@ -42,8 +45,21 @@ auto UpdateExecutor::Next(std::vector<Tuple> *tuple_batch, std::vector<RID> *rid
       values.emplace_back(expression->Evaluate(&tuple, table->schema_));
     }
     Tuple replacement(std::move(values), &table->schema_);
-    WriteTupleVersion(exec_ctx_->GetTransactionManager(), txn, heap, table->oid_, rid, &table->schema_, &replacement);
+    bool changed_key = false;
+    for (const auto &index : indexes) {
+      auto before = tuple.KeyFromTuple(table->schema_, index->key_schema_, index->index_->GetKeyAttrs());
+      auto after = replacement.KeyFromTuple(table->schema_, index->key_schema_, index->index_->GetKeyAttrs());
+      changed_key = changed_key || !IsTupleContentEqual(before, after);
+    }
+    WriteTupleVersion(exec_ctx_->GetTransactionManager(), txn, heap, table->oid_, rid, &table->schema_,
+                      changed_key ? nullptr : &replacement);
+    if (changed_key) {
+      pending_inserts.push_back(std::move(replacement));
+    }
     count++;
+  }
+  for (const auto &tuple : pending_inserts) {
+    InsertTupleVersion(exec_ctx_->GetTransactionManager(), txn, exec_ctx_->GetCatalog(), table->oid_, tuple);
   }
   has_emitted_ = true;
   tuple_batch->emplace_back(std::vector<Value>{ValueFactory::GetIntegerValue(count)}, &GetOutputSchema());

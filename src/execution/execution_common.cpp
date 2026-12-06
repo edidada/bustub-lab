@@ -231,7 +231,7 @@ auto GenerateUpdatedUndoLog(const Schema *schema, const Tuple *base_tuple, const
 }
 
 void WriteTupleVersion(TransactionManager *txn_mgr, Transaction *txn, TableHeap *heap, table_oid_t table_oid, RID rid,
-                       const Schema *schema, const Tuple *target) {
+                       const Schema *schema, const Tuple *target, bool require_deleted) {
   auto guard = heap->AcquireTablePageWriteLock(rid);
   auto *page = guard.AsMut<TablePage>();
   auto [meta, before] = heap->GetTupleWithLockAcquired(rid, page);
@@ -240,6 +240,10 @@ void WriteTupleVersion(TransactionManager *txn_mgr, Transaction *txn, TableHeap 
   if (meta.ts_ != temporary_ts && meta.ts_ > txn->GetReadTs()) {
     txn->SetTainted();
     throw ExecutionException("MVCC write-write conflict");
+  }
+  if (require_deleted && !meta.is_deleted_) {
+    txn->SetTainted();
+    throw ExecutionException("duplicate live primary key");
   }
   if (meta.ts_ == temporary_ts) {
     if (link.has_value() && link->prev_txn_ == txn->GetTransactionId()) {
@@ -256,6 +260,35 @@ void WriteTupleVersion(TransactionManager *txn_mgr, Transaction *txn, TableHeap 
   heap->UpdateTupleInPlaceWithLockAcquired(TupleMeta{temporary_ts, target == nullptr},
                                            target == nullptr ? before : *target, rid, page);
   txn->AppendWriteSet(table_oid, rid);
+}
+
+auto InsertTupleVersion(TransactionManager *txn_mgr, Transaction *txn, Catalog *catalog, table_oid_t table_oid,
+                        const Tuple &tuple) -> RID {
+  auto table = catalog->GetTable(table_oid);
+  auto indexes = catalog->GetTableIndexes(table->name_);
+  for (const auto &index : indexes) {
+    auto key = tuple.KeyFromTuple(table->schema_, index->key_schema_, index->index_->GetKeyAttrs());
+    std::vector<RID> existing;
+    index->index_->ScanKey(key, &existing, txn);
+    if (!existing.empty()) {
+      WriteTupleVersion(txn_mgr, txn, table->table_.get(), table_oid, existing.front(), &table->schema_, &tuple, true);
+      return existing.front();
+    }
+  }
+  auto rid = table->table_->InsertTuple(TupleMeta{txn->GetTransactionTempTs(), false}, tuple);
+  if (!rid.has_value()) {
+    txn->SetTainted();
+    throw ExecutionException("insert tuple exceeds table page capacity");
+  }
+  txn->AppendWriteSet(table_oid, *rid);
+  for (const auto &index : indexes) {
+    auto key = tuple.KeyFromTuple(table->schema_, index->key_schema_, index->index_->GetKeyAttrs());
+    if (!index->index_->InsertEntry(key, *rid, txn)) {
+      txn->SetTainted();
+      throw ExecutionException("concurrent primary key insertion conflict");
+    }
+  }
+  return *rid;
 }
 
 void TxnMgrDbg(const std::string &info, TransactionManager *txn_mgr, const TableInfo *table_info,

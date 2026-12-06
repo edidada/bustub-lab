@@ -80,6 +80,10 @@ void TxnMgrDbg(const std::string &info, TransactionManager *txn_mgr, const Table
 
 /** Atomically update a row and its undo chain, rejecting writes outside the transaction snapshot. */
 void WriteTupleVersion(TransactionManager *txn_mgr, Transaction *txn, TableHeap *heap, table_oid_t table_oid, RID rid,
-                       const Schema *schema, const Tuple *target);
+                       const Schema *schema, const Tuple *target, bool require_deleted = false);
+
+/** Insert through the unique primary index, reusing the permanent RID of a deleted key. */
+auto InsertTupleVersion(TransactionManager *txn_mgr, Transaction *txn, Catalog *catalog, table_oid_t table_oid,
+                        const Tuple &tuple) -> RID;
 
 }  // namespace bustub

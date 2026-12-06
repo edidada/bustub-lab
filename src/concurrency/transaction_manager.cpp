@@ -18,6 +18,7 @@
 #include <shared_mutex>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "catalog/catalog.h"
 #include "catalog/column.h"
@@ -55,7 +56,53 @@ auto TransactionManager::Begin(IsolationLevel isolation_level) -> Transaction * 
 
 /** @brief Verify if a txn satisfies serializability. We will not test this function and you can change / remove it as
  * you want. */
-auto TransactionManager::VerifyTxn(Transaction *txn) -> bool { return true; }
+auto TransactionManager::VerifyTxn(Transaction *txn) -> bool {
+  if (txn->GetWriteSets().empty()) {
+    return true;
+  }
+  std::vector<std::shared_ptr<Transaction>> committed;
+  {
+    std::shared_lock lock(txn_map_mutex_);
+    committed.reserve(txn_map_.size());
+    for (const auto &[id, candidate] : txn_map_) {
+      if (candidate->GetTransactionState() == TransactionState::COMMITTED &&
+          candidate->GetCommitTs() > txn->GetReadTs() && !candidate->GetWriteSets().empty()) {
+        committed.push_back(candidate);
+      }
+    }
+  }
+  for (const auto &writer : committed) {
+    for (const auto &[oid, rids] : writer->GetWriteSets()) {
+      auto predicates = txn->GetScanPredicates().find(oid);
+      if (predicates == txn->GetScanPredicates().end()) {
+        continue;
+      }
+      auto table = catalog_->GetTable(oid);
+      for (auto rid : rids) {
+        auto [meta, tuple, link] = GetTupleAndUndoLink(this, table->table_.get(), rid);
+        for (auto timestamp : {writer->GetCommitTs() - 1, writer->GetCommitTs()}) {
+          Transaction snapshot(0);
+          snapshot.read_ts_ = timestamp;
+          auto logs = CollectUndoLogs(rid, meta, tuple, link, &snapshot, this);
+          auto visible = logs.has_value() ? ReconstructTuple(&table->schema_, tuple, meta, *logs) : std::nullopt;
+          if (!visible.has_value()) {
+            continue;
+          }
+          for (const auto &predicate : predicates->second) {
+            if (predicate == nullptr) {
+              return false;
+            }
+            auto value = predicate->Evaluate(&*visible, table->schema_);
+            if (!value.IsNull() && value.GetAs<bool>()) {
+              return false;
+            }
+          }
+        }
+      }
+    }
+  }
+  return true;
+}
 
 /**
  * Commits a transaction.
@@ -142,6 +189,17 @@ void TransactionManager::Abort(Transaction *txn) {
 void TransactionManager::GarbageCollection() {
   const auto watermark = GetWatermark();
   std::unordered_set<txn_id_t> needed;
+  bool serializable_reader = false;
+  {
+    std::shared_lock lock(txn_map_mutex_);
+    for (const auto &[id, transaction] : txn_map_) {
+      auto state = transaction->GetTransactionState();
+      if ((state == TransactionState::RUNNING || state == TransactionState::TAINTED) &&
+          transaction->GetIsolationLevel() == IsolationLevel::SERIALIZABLE) {
+        serializable_reader = true;
+      }
+    }
+  }
   for (const auto &name : catalog_->GetTableNames()) {
     auto table = catalog_->GetTable(name);
     auto iterator = table->table_->MakeEagerIterator();
@@ -164,7 +222,8 @@ void TransactionManager::GarbageCollection() {
   std::unique_lock lock(txn_map_mutex_);
   for (auto entry = txn_map_.begin(); entry != txn_map_.end();) {
     auto state = entry->second->GetTransactionState();
-    if (state == TransactionState::RUNNING || state == TransactionState::TAINTED || needed.count(entry->first) != 0) {
+    if (state == TransactionState::RUNNING || state == TransactionState::TAINTED || needed.count(entry->first) != 0 ||
+        (serializable_reader && entry->second->GetCommitTs() > watermark && !entry->second->GetWriteSets().empty())) {
       ++entry;
     } else {
       entry = txn_map_.erase(entry);

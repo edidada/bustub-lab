@@ -82,6 +82,7 @@ IndexScanExecutor::IndexScanExecutor(ExecutorContext *exec_ctx, const IndexScanP
     : AbstractExecutor(exec_ctx), plan_(plan) {}
 
 void IndexScanExecutor::Init() {
+  exec_ctx_->GetTransaction()->AppendScanPredicate(plan_->GetTableOid(), plan_->filter_predicate_);
   rids_.clear();
   rid_pos_ = 0;
 
@@ -137,11 +138,10 @@ auto IndexScanExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vecto
   auto *table_heap = table_info_->table_.get();
   while (rid_pos_ < rids_.size() && tuple_batch->size() < batch_size) {
     auto rid = rids_[rid_pos_++];
-    auto [meta, tuple] = table_heap->GetTuple(rid);
-    std::optional<Tuple> visible;
-    if (!meta.is_deleted_) {
-      visible = tuple;
-    }
+    auto [meta, tuple, link] = GetTupleAndUndoLink(exec_ctx_->GetTransactionManager(), table_heap, rid);
+    auto logs =
+        CollectUndoLogs(rid, meta, tuple, link, exec_ctx_->GetTransaction(), exec_ctx_->GetTransactionManager());
+    auto visible = logs.has_value() ? ReconstructTuple(&table_info_->schema_, tuple, meta, *logs) : std::nullopt;
     if (!visible.has_value()) {
       continue;
     }
