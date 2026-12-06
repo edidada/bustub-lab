@@ -1,0 +1,34 @@
+name: Fall2026 P4 MVCC
+on:
+  push:
+    branches: [edidada/15445-p4-mvcc]
+  workflow_dispatch:
+jobs:
+  p4-task1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [Debug, Release]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build clang-18 clang-format-18 clang-tidy-15
+      - run: clang-tidy-15 --version && clang-tidy-15 --verify-config
+      - run: |
+          clang-format-18 --dry-run --Werror src/concurrency/transaction_manager.cpp src/concurrency/watermark.cpp src/include/concurrency/transaction_manager.h src/include/concurrency/watermark.h test/txn/txn_independent_test.cpp
+          python3 build_support/cpplint.py --verbose=2 --quiet --linelength=120 --filter=-legal/copyright,-build/header_guard,-runtime/references src/concurrency/transaction_manager.cpp src/concurrency/watermark.cpp src/include/concurrency/transaction_manager.h src/include/concurrency/watermark.h test/txn/txn_independent_test.cpp
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.mode }} -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 -DCLANG_TIDY_BIN=/usr/bin/clang-tidy-15
+      - run: cmake --build build -j2 --target txn_timestamp_test txn_independent_test
+      - run: |
+          ./build/test/txn_timestamp_test --gtest_also_run_disabled_tests | tee timestamps.log
+          ./build/test/txn_independent_test | tee independent.log
+      - run: cmake --build build --target check-clang-tidy-p4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p4-task1-${{ matrix.mode }}
+          path: '*.log'

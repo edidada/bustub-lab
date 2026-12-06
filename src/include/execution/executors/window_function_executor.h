@@ -67,8 +67,8 @@ class WindowFunctionExecutor : public AbstractExecutor {
 
   void Init() override;
 
-  auto Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<bustub::RID> *rid_batch, size_t batch_size)
-      -> bool override;
+  auto Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<bustub::RID> *rid_batch,
+            size_t batch_size) -> bool override;
 
   /** @return The output schema for the window aggregation plan */
   auto GetOutputSchema() const -> const Schema & override { return plan_->OutputSchema(); }
@@ -79,5 +79,11 @@ class WindowFunctionExecutor : public AbstractExecutor {
 
   /** The child executor from which tuples are obtained */
   std::unique_ptr<AbstractExecutor> child_executor_;
+
+  /** The output tuples */
+  std::vector<Tuple> results_;
+
+  /** The position of the next output tuple to be emitted */
+  size_t result_pos_{0};
 };
 }  // namespace bustub

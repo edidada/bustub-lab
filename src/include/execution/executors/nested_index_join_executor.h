@@ -35,11 +35,20 @@ class NestedIndexJoinExecutor : public AbstractExecutor {
 
   void Init() override;
 
-  auto Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<bustub::RID> *rid_batch, size_t batch_size)
-      -> bool override;
+  auto Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<bustub::RID> *rid_batch,
+            size_t batch_size) -> bool override;
 
  private:
   /** The nested index join plan node. */
   const NestedIndexJoinPlanNode *plan_;
+
+  /** The outer (left) child executor */
+  std::unique_ptr<AbstractExecutor> child_executor_;
+
+  /** The materialized output tuples of the join */
+  std::vector<Tuple> results_;
+
+  /** The position of the next result tuple to be emitted */
+  size_t result_pos_{0};
 };
 }  // namespace bustub

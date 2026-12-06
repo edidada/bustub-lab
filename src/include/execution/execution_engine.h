@@ -77,9 +77,8 @@ class ExecutionEngine {
 
   void PerformChecks(ExecutorContext *exec_ctx) {
     for (const auto &[left_executor, right_executor] : exec_ctx->GetNLJCheckExecutorSet()) {
-      auto casted_left_executor = dynamic_cast<const InitCheckExecutor *>(left_executor);
-      auto casted_right_executor = dynamic_cast<const InitCheckExecutor *>(right_executor);
-      BUSTUB_ASSERT(casted_right_executor->GetInitCount() + 1 >= casted_left_executor->GetNextCount(),
+      BUSTUB_ASSERT(dynamic_cast<const InitCheckExecutor *>(right_executor)->GetInitCount() + 1 >=
+                        dynamic_cast<const InitCheckExecutor *>(left_executor)->GetNextCount(),
                     "nlj check failed, are you initializing the right executor every time when there is a left tuple? "
                     "(off-by-one is okay)");
     }

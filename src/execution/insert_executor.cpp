@@ -1,50 +1,50 @@
-//===----------------------------------------------------------------------===//
-//
-//                         BusTub
-//
-// insert_executor.cpp
-//
-// Identification: src/execution/insert_executor.cpp
-//
-// Copyright (c) 2015-2025, Carnegie Mellon University Database Group
-//
-//===----------------------------------------------------------------------===//
-
-#include <memory>
-#include "common/macros.h"
-
 #include "execution/executors/insert_executor.h"
 
-namespace bustub {
+#include <utility>
+#include <vector>
+#include "catalog/catalog.h"
+#include "common/exception.h"
+#include "type/value_factory.h"
 
-/**
- * Construct a new InsertExecutor instance.
- * @param exec_ctx The executor context
- * @param plan The insert plan to be executed
- * @param child_executor The child executor from which inserted tuples are pulled
- */
+namespace bustub {
 InsertExecutor::InsertExecutor(ExecutorContext *exec_ctx, const InsertPlanNode *plan,
                                std::unique_ptr<AbstractExecutor> &&child_executor)
-    : AbstractExecutor(exec_ctx) {
-  UNIMPLEMENTED("TODO(P3): Add implementation.");
+    : AbstractExecutor(exec_ctx), plan_(plan), child_executor_(std::move(child_executor)) {}
+void InsertExecutor::Init() {
+  child_executor_->Init();
+  has_emitted_ = false;
 }
-
-/** Initialize the insert */
-void InsertExecutor::Init() { UNIMPLEMENTED("TODO(P3): Add implementation."); }
-
-/**
- * Yield the number of rows inserted into the table.
- * @param[out] tuple_batch The tuple batch with one integer indicating the number of rows inserted into the table
- * @param[out] rid_batch The next tuple RID batch produced by the insert (ignore, not used)
- * @param batch_size The number of tuples to be included in the batch (default: BUSTUB_BATCH_SIZE)
- * @return `true` if a tuple was produced, `false` if there are no more tuples
- *
- * NOTE: InsertExecutor::Next() does not use the `rid_batch` out-parameter.
- * NOTE: InsertExecutor::Next() returns true with the number of inserted rows produced only once.
- */
-auto InsertExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<bustub::RID> *rid_batch,
-                          size_t batch_size) -> bool {
-  UNIMPLEMENTED("TODO(P3): Add implementation.");
+auto InsertExecutor::Next(std::vector<Tuple> *tuple_batch, std::vector<RID> *rid_batch, size_t batch_size) -> bool {
+  tuple_batch->clear();
+  rid_batch->clear();
+  if (has_emitted_ || batch_size == 0) {
+    return false;
+  }
+  auto table = exec_ctx_->GetCatalog()->GetTable(plan_->GetTableOid());
+  auto indexes = exec_ctx_->GetCatalog()->GetTableIndexes(table->name_);
+  auto *heap = table->table_.get();
+  auto *txn = exec_ctx_->GetTransaction();
+  int32_t count = 0;
+  std::vector<Tuple> tuples;
+  std::vector<RID> rids;
+  while (child_executor_->Next(&tuples, &rids, BUSTUB_BATCH_SIZE)) {
+    for (const auto &tuple : tuples) {
+      auto rid = heap->InsertTuple(TupleMeta{0, false}, tuple);
+      if (!rid.has_value()) {
+        throw ExecutionException("insert tuple does not fit table page");
+      }
+      for (const auto &index : indexes) {
+        auto key = tuple.KeyFromTuple(table->schema_, index->key_schema_, index->index_->GetKeyAttrs());
+        if (!index->index_->InsertEntry(key, *rid, txn)) {
+          throw ExecutionException("duplicate index key");
+        }
+      }
+      count++;
+    }
+  }
+  has_emitted_ = true;
+  tuple_batch->emplace_back(std::vector<Value>{ValueFactory::GetIntegerValue(count)}, &GetOutputSchema());
+  rid_batch->emplace_back(RID{});
+  return true;
 }
-
 }  // namespace bustub
