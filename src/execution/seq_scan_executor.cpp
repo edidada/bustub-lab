@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "execution/executors/seq_scan_executor.h"
+#include "concurrency/transaction_manager.h"
 
 #include "catalog/catalog.h"
 #include "common/macros.h"
@@ -47,14 +48,13 @@ auto SeqScanExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<
   rid_batch->clear();
 
   while (!iterator_->IsEnd() && tuple_batch->size() < batch_size) {
-    auto [meta, tuple] = iterator_->GetTuple();
     auto rid = iterator_->GetRID();
     ++(*iterator_);
-
-    std::optional<Tuple> visible;
-    if (!meta.is_deleted_) {
-      visible = tuple;
-    }
+    auto [meta, tuple, undo_link] =
+        GetTupleAndUndoLink(exec_ctx_->GetTransactionManager(), table_info_->table_.get(), rid);
+    auto logs =
+        CollectUndoLogs(rid, meta, tuple, undo_link, exec_ctx_->GetTransaction(), exec_ctx_->GetTransactionManager());
+    auto visible = logs.has_value() ? ReconstructTuple(&table_info_->schema_, tuple, meta, *logs) : std::nullopt;
     if (!visible.has_value()) {
       continue;
     }

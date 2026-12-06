@@ -17,6 +17,7 @@
 #include "concurrency/transaction_manager.h"
 #include "fmt/core.h"
 #include "storage/table/table_heap.h"
+#include "type/value_factory.h"
 
 namespace bustub {
 
@@ -80,6 +81,19 @@ auto GenerateSortKey(const Tuple &tuple, const std::vector<OrderBy> &order_bys, 
  * You can ignore the remaining part of this file until P4.
  */
 
+namespace {
+auto UndoSchema(const Schema *schema, const std::vector<bool> &fields) -> Schema {
+  std::vector<uint32_t> attributes;
+  attributes.reserve(fields.size());
+  for (uint32_t column = 0; column < fields.size(); column++) {
+    if (fields[column]) {
+      attributes.push_back(column);
+    }
+  }
+  return Schema::CopySchema(schema, attributes);
+}
+}  // namespace
+
 /**
  * @brief Reconstruct a tuple by applying the provided undo logs from the base tuple. All logs in the undo_logs are
  * applied regardless of the timestamp
@@ -93,7 +107,27 @@ auto GenerateSortKey(const Tuple &tuple, const std::vector<OrderBy> &order_bys, 
  */
 auto ReconstructTuple(const Schema *schema, const Tuple &base_tuple, const TupleMeta &base_meta,
                       const std::vector<UndoLog> &undo_logs) -> std::optional<Tuple> {
-  UNIMPLEMENTED("not implemented");
+  std::vector<Value> values;
+  values.reserve(schema->GetColumnCount());
+  for (uint32_t column = 0; column < schema->GetColumnCount(); column++) {
+    values.push_back(base_meta.is_deleted_ ? ValueFactory::GetNullValueByType(schema->GetColumn(column).GetType())
+                                           : base_tuple.GetValue(schema, column));
+  }
+  bool deleted = base_meta.is_deleted_;
+  for (const auto &log : undo_logs) {
+    deleted = log.is_deleted_;
+    if (deleted) {
+      continue;
+    }
+    auto partial_schema = UndoSchema(schema, log.modified_fields_);
+    uint32_t source = 0;
+    for (uint32_t column = 0; column < log.modified_fields_.size(); column++) {
+      if (log.modified_fields_[column]) {
+        values[column] = log.tuple_.GetValue(&partial_schema, source++);
+      }
+    }
+  }
+  return deleted ? std::nullopt : std::make_optional<Tuple>(values, schema);
 }
 
 /**
@@ -110,7 +144,24 @@ auto ReconstructTuple(const Schema *schema, const Tuple &base_tuple, const Tuple
  */
 auto CollectUndoLogs(RID rid, const TupleMeta &base_meta, const Tuple &base_tuple, std::optional<UndoLink> undo_link,
                      Transaction *txn, TransactionManager *txn_mgr) -> std::optional<std::vector<UndoLog>> {
-  UNIMPLEMENTED("not implemented");
+  std::vector<UndoLog> logs;
+  auto timestamp = base_meta.ts_;
+  if (timestamp == txn->GetTransactionTempTs() || timestamp <= txn->GetReadTs()) {
+    return logs;
+  }
+  while (timestamp > txn->GetReadTs()) {
+    if (!undo_link.has_value() || !undo_link->IsValid()) {
+      return std::nullopt;
+    }
+    auto log = txn_mgr->GetUndoLogOptional(*undo_link);
+    if (!log.has_value()) {
+      return std::nullopt;
+    }
+    logs.push_back(*log);
+    timestamp = log->ts_;
+    undo_link = log->prev_version_;
+  }
+  return logs;
 }
 
 /**
@@ -126,7 +177,21 @@ auto CollectUndoLogs(RID rid, const TupleMeta &base_meta, const Tuple &base_tupl
  */
 auto GenerateNewUndoLog(const Schema *schema, const Tuple *base_tuple, const Tuple *target_tuple, timestamp_t ts,
                         UndoLink prev_version) -> UndoLog {
-  UNIMPLEMENTED("not implemented");
+  std::vector<bool> fields(schema->GetColumnCount(), false);
+  if (base_tuple == nullptr) {
+    return {true, fields, Tuple{}, ts, prev_version};
+  }
+  std::vector<Value> values;
+  values.reserve(schema->GetColumnCount());
+  for (uint32_t column = 0; column < schema->GetColumnCount(); column++) {
+    auto before = base_tuple->GetValue(schema, column);
+    if (target_tuple == nullptr || !before.CompareExactlyEquals(target_tuple->GetValue(schema, column))) {
+      fields[column] = true;
+      values.push_back(before);
+    }
+  }
+  auto partial_schema = UndoSchema(schema, fields);
+  return {false, fields, Tuple(values, &partial_schema), ts, prev_version};
 }
 
 /**
@@ -141,33 +206,52 @@ auto GenerateNewUndoLog(const Schema *schema, const Tuple *base_tuple, const Tup
  */
 auto GenerateUpdatedUndoLog(const Schema *schema, const Tuple *base_tuple, const Tuple *target_tuple,
                             const UndoLog &log) -> UndoLog {
-  UNIMPLEMENTED("not implemented");
+  if (log.is_deleted_) {
+    return log;
+  }
+  auto fields = log.modified_fields_;
+  auto previous_schema = UndoSchema(schema, fields);
+  std::vector<Value> values;
+  values.reserve(schema->GetColumnCount());
+  uint32_t source = 0;
+  for (uint32_t column = 0; column < schema->GetColumnCount(); column++) {
+    if (fields[column]) {
+      values.push_back(log.tuple_.GetValue(&previous_schema, source++));
+    } else {
+      BUSTUB_ENSURE(base_tuple != nullptr, "deleted tuple undo must contain its complete before image");
+      auto before = base_tuple->GetValue(schema, column);
+      if (target_tuple == nullptr || !before.CompareExactlyEquals(target_tuple->GetValue(schema, column))) {
+        fields[column] = true;
+        values.push_back(before);
+      }
+    }
+  }
+  auto partial_schema = UndoSchema(schema, fields);
+  return {false, fields, Tuple(values, &partial_schema), log.ts_, log.prev_version_};
 }
 
 void TxnMgrDbg(const std::string &info, TransactionManager *txn_mgr, const TableInfo *table_info,
                TableHeap *table_heap) {
-  // always use stderr for printing logs...
   fmt::println(stderr, "debug_hook: {}", info);
-
-  fmt::println(
-      stderr,
-      "You see this line of text because you have not implemented `TxnMgrDbg`. You should do this once you have "
-      "finished task 2. Implementing this helper function will save you a lot of time for debugging in later tasks.");
-
-  // We recommend implementing this function as traversing the table heap and print the version chain. An example output
-  // of our reference solution:
-  //
-  // debug_hook: before verify scan
-  // RID=0/0 ts=txn8 tuple=(1, <NULL>, <NULL>)
-  //   txn8@0 (2, _, _) ts=1
-  // RID=0/1 ts=3 tuple=(3, <NULL>, <NULL>)
-  //   txn5@0 <del> ts=2
-  //   txn3@0 (4, <NULL>, <NULL>) ts=1
-  // RID=0/2 ts=4 <del marker> tuple=(<NULL>, <NULL>, <NULL>)
-  //   txn7@0 (5, <NULL>, <NULL>) ts=3
-  // RID=0/3 ts=txn6 <del marker> tuple=(<NULL>, <NULL>, <NULL>)
-  //   txn6@0 (6, <NULL>, <NULL>) ts=2
-  //   txn3@1 (7, _, _) ts=1
+  auto iterator = table_heap->MakeEagerIterator();
+  while (!iterator.IsEnd()) {
+    auto rid = iterator.GetRID();
+    ++iterator;
+    auto [meta, tuple, link] = GetTupleAndUndoLink(txn_mgr, table_heap, rid);
+    fmt::println(stderr, "RID={}/{} ts={} deleted={} tuple={}", rid.GetPageId(), rid.GetSlotNum(), meta.ts_,
+                 meta.is_deleted_, tuple.ToString(&table_info->schema_));
+    while (link.has_value() && link->IsValid()) {
+      auto log = txn_mgr->GetUndoLogOptional(*link);
+      if (!log.has_value()) {
+        fmt::println(stderr, "  missing undo owner={}", link->prev_txn_);
+        break;
+      }
+      auto partial_schema = UndoSchema(&table_info->schema_, log->modified_fields_);
+      fmt::println(stderr, "  txn={}@{} ts={} deleted={} tuple={}", link->prev_txn_, link->prev_log_idx_, log->ts_,
+                   log->is_deleted_, log->tuple_.ToString(&partial_schema));
+      link = log->prev_version_;
+    }
+  }
 }
 
 }  // namespace bustub
