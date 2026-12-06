@@ -129,12 +129,12 @@ class MergeSortRun {
   /**
    * Get an iterator pointing to the beginning of the sorted run, i.e. the first tuple.
    */
-  auto Begin() -> Iterator { return Iterator(this, 0, 0); }
+  auto Begin() -> Iterator { return {this, 0, 0}; }
 
   /**
    * Get an iterator pointing to the end of the sorted run, i.e. the position after the last tuple.
    */
-  auto End() -> Iterator { return Iterator(this, pages_.size(), 0); }
+  auto End() -> Iterator { return {this, pages_.size(), 0}; }
 
  private:
   /** The page IDs of the sort pages that store the sorted tuples. */

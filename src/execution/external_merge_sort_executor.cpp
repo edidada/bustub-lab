@@ -117,7 +117,7 @@ auto ExternalMergeSortExecutor<K>::WriteRun(const std::vector<SortEntry> &entrie
     }
   }
 
-  return MergeSortRun(std::move(pages), bpm);
+  return {std::move(pages), bpm};
 }
 
 template <size_t K>
@@ -182,7 +182,7 @@ auto ExternalMergeSortExecutor<K>::MergeTwoRuns(MergeSortRun &left, MergeSortRun
     }
   }
 
-  return MergeSortRun(std::move(pages), bpm);
+  return {std::move(pages), bpm};
 }
 
 /**

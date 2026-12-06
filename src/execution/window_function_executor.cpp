@@ -249,7 +249,7 @@ void WindowFunctionExecutor::Init() {
       }
       values.emplace_back(plan_->columns_[i]->Evaluate(&input[row], child_schema));
     }
-    results_.emplace_back(Tuple(std::move(values), &GetOutputSchema()));
+    results_.emplace_back(std::move(values), &GetOutputSchema());
   }
 }
 

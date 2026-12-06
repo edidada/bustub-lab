@@ -77,7 +77,7 @@ class IntermediateResultPage {
     // Payload lengths can make serialized tuple offsets unaligned.
     uint32_t length;
     std::memcpy(&length, Data() + offset, sizeof(length));
-    return Tuple(RID{}, Data() + offset + sizeof(length), length);
+    return {RID{}, Data() + offset + sizeof(length), length};
   }
 
  private:

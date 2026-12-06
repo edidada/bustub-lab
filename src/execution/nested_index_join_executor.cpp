@@ -80,7 +80,7 @@ void NestedIndexJoinExecutor::Init() {
         for (uint32_t i = 0; i < inner_schema.GetColumnCount(); i++) {
           values.emplace_back(inner_tuple.GetValue(&inner_schema, i));
         }
-        results_.emplace_back(Tuple(std::move(values), &GetOutputSchema()));
+        results_.emplace_back(std::move(values), &GetOutputSchema());
       }
 
       if (!has_match && plan_->GetJoinType() == JoinType::LEFT) {
@@ -91,7 +91,7 @@ void NestedIndexJoinExecutor::Init() {
         for (const auto &column : inner_schema.GetColumns()) {
           values.emplace_back(ValueFactory::GetNullValueByType(column.GetType()));
         }
-        results_.emplace_back(Tuple(std::move(values), &GetOutputSchema()));
+        results_.emplace_back(std::move(values), &GetOutputSchema());
       }
     }
   }

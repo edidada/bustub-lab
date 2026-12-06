@@ -98,6 +98,7 @@ void IndexScanExecutor::Init() {
     Tuple dummy;
     for (const auto &expressions : plan_->lookup_prefixes_) {
       std::vector<Value> values;
+      values.reserve(expressions.size());
       for (const auto &expression : expressions) {
         values.push_back(expression->Evaluate(&dummy, *index->GetKeySchema()));
       }
@@ -118,6 +119,7 @@ void IndexScanExecutor::Init() {
   if (!plan_->pred_keys_.empty()) {
     Tuple dummy;
     std::vector<Value> values;
+    values.reserve(plan_->pred_keys_.size());
     for (const auto &expression : plan_->pred_keys_) {
       values.push_back(expression->Evaluate(&dummy, *index->GetKeySchema()));
     }

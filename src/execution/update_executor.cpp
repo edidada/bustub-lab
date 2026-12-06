@@ -45,6 +45,7 @@ auto UpdateExecutor::Next(std::vector<Tuple> *tuple_batch, std::vector<RID> *rid
       index->index_->DeleteEntry(key, rid, txn);
     }
     std::vector<Value> values;
+    values.reserve(plan_->target_expressions_.size());
     for (const auto &expression : plan_->target_expressions_) {
       values.emplace_back(expression->Evaluate(&tuple, table->schema_));
     }
