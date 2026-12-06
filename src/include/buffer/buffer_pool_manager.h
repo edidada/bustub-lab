@@ -177,6 +177,8 @@ class BufferPoolManager {
    */
 
   /** @brief Pins the frame holding `page_id` (loading it from disk if needed) and returns its header. */
+  void RunDiskRequest(bool is_write, page_id_t page_id, FrameHeader &frame);
+
   auto PinPage(page_id_t page_id, AccessType access_type) -> std::optional<std::shared_ptr<FrameHeader>>;
 };
 }  // namespace bustub
